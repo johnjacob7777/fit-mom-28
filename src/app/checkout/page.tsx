@@ -111,7 +111,7 @@ export default function CheckoutPage() {
       : "Balanced Living-Room Strength";
 
   return (
-    <main className="min-h-screen bg-cream flex flex-col justify-center px-4 py-12">
+    <main className="min-h-screen bg-cream flex flex-col justify-center px-4 pt-12 pb-24">
       <div className="w-full max-w-md mx-auto text-center space-y-6">
         <div>
           <Link
@@ -187,7 +187,7 @@ export default function CheckoutPage() {
 
           <ul className="space-y-3 text-sm text-plum/85 py-6">
             {[
-              "All 28 personalized days with 58 YouTube-guided movement videos",
+              "All 28 personalized days with guided movement & pacer sessions",
               "Instant mood adapts: Baby Awake, 2 AM Wrist Relief & 5-Min Rescue",
               "Regional home meals + 10-min busy-night swaps + WhatsApp groceries",
               "60-sec diastasis belly check, hydration tracker & calendar reminder",

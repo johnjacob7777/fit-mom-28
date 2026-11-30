@@ -104,7 +104,7 @@ function SignupContent() {
   };
 
   return (
-    <main className="min-h-screen bg-cream flex flex-col justify-center px-4 py-12">
+    <main className="min-h-screen bg-cream flex flex-col justify-center px-4 pt-12 pb-24">
       <div className="w-full max-w-md mx-auto">
         {/* Back Link & Brand */}
         <div className="mb-6 text-center">

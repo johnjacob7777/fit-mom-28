@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { FOOD_REGIONS, type FoodRegion } from "@/lib/foodRegions";
+import { DIET_OPTIONS } from "@/lib/dietPreferences";
 import {
   ArrowLeft,
   ArrowRight,
@@ -193,7 +194,7 @@ export default function OnboardingPage() {
   }
 
   return (
-    <main className="min-h-screen bg-cream text-plum flex flex-col justify-between py-6 px-4 sm:px-6">
+    <main className="min-h-screen bg-cream text-plum flex flex-col justify-between pt-6 pb-24 px-4 sm:px-6">
       {/* ─── Top Bar: Friendly reassurance & progress ─── */}
       <div className="max-w-xl mx-auto w-full space-y-4">
         <div className="flex items-center justify-between">
@@ -617,27 +618,15 @@ export default function OnboardingPage() {
               </div>
 
               <div className="grid gap-3">
-                {[
-                  {
-                    id: "vegetarian",
-                    label: "Vegetarian",
-                    desc: "Dal, khichdi, paneer, sprouts, seasonal sabzis, oats",
-                    icon: Salad,
-                  },
-                  {
-                    id: "non_vegetarian",
-                    label: "Non-Vegetarian",
-                    desc: "Lean chicken, fish, eggs, nourishing soups, and veggies",
-                    icon: Beef,
-                  },
-                  {
-                    id: "eggs_only",
-                    label: "Eggs Only (Ovo-Vegetarian)",
-                    desc: "Wholesome egg bhurji, omelettes, lentils, and fresh produce",
-                    icon: Egg,
-                  },
-                ].map((diet) => {
-                  const Icon = diet.icon;
+                {DIET_OPTIONS.map((diet) => {
+                  const Icon =
+                    diet.id === "non_vegetarian"
+                      ? Beef
+                      : diet.id === "eggs_only"
+                      ? Egg
+                      : diet.id === "dairy_free"
+                      ? Sparkles
+                      : Salad;
                   const isSelected = foodPreference === diet.id;
                   return (
                     <button

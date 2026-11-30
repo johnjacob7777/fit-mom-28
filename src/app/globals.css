@@ -46,8 +46,8 @@ h1, h2, h3, h4, .font-heading {
 
 @keyframes fadeIn {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    opacity: 0.92;
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -56,7 +56,7 @@ h1, h2, h3, h4, .font-heading {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.4s ease-out forwards;
+  animation: fadeIn 0.2s ease-out forwards;
 }
 
 @media print {

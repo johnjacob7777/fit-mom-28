@@ -5,6 +5,7 @@
 // =============================================================
 import { useState, useMemo } from "react";
 import { FOOD_REGIONS, type FoodRegion } from "@/lib/foodRegions";
+import { DIET_OPTIONS, type DietPreference } from "@/lib/dietPreferences";
 import {
   MealDay,
   getMealGuidance,
@@ -56,6 +57,7 @@ interface MealsAndGroceryTabProps {
   onUpdateCustomGroceries: (items: string[]) => void;
   onChangePortionMultiplier?: (multiplier: 1 | 2 | 4) => void;
   onChangeFoodRegion?: (region: FoodRegion) => void;
+  onChangeFoodPreference?: (diet: DietPreference) => void;
 }
 
 function toSlug(text: string): string {
@@ -77,6 +79,7 @@ export default function MealsAndGroceryTab({
   onUpdateCustomGroceries,
   onChangePortionMultiplier,
   onChangeFoodRegion,
+  onChangeFoodPreference,
 }: MealsAndGroceryTabProps) {
   const initialWeek = Math.floor(currentDayIndex / 7);
   const [selectedWeek, setSelectedWeek] = useState<number>(initialWeek);
@@ -88,8 +91,14 @@ export default function MealsAndGroceryTab({
   const [customInput, setCustomInput] = useState<string>("");
   const [localPortion, setLocalPortion] = useState<1 | 2 | 4>(portionMultiplier);
   const [localRegion, setLocalRegion] = useState<FoodRegion>(foodRegion);
+  const [localDiet, setLocalDiet] = useState<DietPreference>(
+    (foodPreference as DietPreference) || "vegetarian"
+  );
   const activePortion = onChangePortionMultiplier ? portionMultiplier : localPortion;
   const activeRegion = onChangeFoodRegion ? foodRegion : localRegion;
+  const activeDiet = onChangeFoodPreference
+    ? ((foodPreference as DietPreference) || "vegetarian")
+    : localDiet;
 
   const handleSelectPortion = (next: 1 | 2 | 4) => {
     setLocalPortion(next);
@@ -99,6 +108,11 @@ export default function MealsAndGroceryTab({
   const handleSelectRegion = (next: FoodRegion) => {
     setLocalRegion(next);
     onChangeFoodRegion?.(next);
+  };
+
+  const handleSelectDiet = (next: DietPreference) => {
+    setLocalDiet(next);
+    onChangeFoodPreference?.(next);
   };
 
   const dayIndex = (selectedWeek * 7 + selectedDayOffset) % Math.max(1, meals.length);
@@ -132,14 +146,15 @@ export default function MealsAndGroceryTab({
   const groceryCategories = useMemo(() => {
     const base = getWeeklyGroceryList(
       weekMeals.length ? weekMeals : meals.slice(0, 7),
-      foodPreference,
-      activeRegion
+      activeDiet,
+      activeRegion,
+      activePortion
     );
     if (customGroceries.length > 0) {
       return [...base, { category: "My Custom Items", items: customGroceries }];
     }
     return base;
-  }, [weekMeals, meals, foodPreference, activeRegion, customGroceries]);
+  }, [weekMeals, meals, activeDiet, activeRegion, activePortion, customGroceries]);
 
   const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -161,18 +176,18 @@ export default function MealsAndGroceryTab({
       : "Full Family (4×)";
   const regionLabel =
     FOOD_REGIONS.find((r) => r.id === activeRegion)?.shortLabel || "All-India";
+  const dietLabel =
+    DIET_OPTIONS.find((d) => d.id === activeDiet)?.shortLabel || "Pure Veg";
 
   const handleCopyGroceryList = async () => {
     const lines = [
-      `Fit Mom 20 — Week ${selectedWeek + 1} Grocery List (${regionLabel} • ${portionLabel}):`,
+      `Fit Mom 20 — Week ${selectedWeek + 1} Grocery List (${dietLabel} • ${regionLabel} • ${portionLabel}):`,
       "",
       ...groceryCategories.flatMap((cat) => [
         `${cat.category}:`,
         ...cat.items.map((item) => {
           const isDone = !!groceryChecked[toSlug(`w${selectedWeek + 1}_${item}`)];
-          const displayItem =
-            cat.category === "My Custom Items" ? item : scaleQuantityText(item, activePortion);
-          return `${isDone ? "[x]" : "[ ]"} ${displayItem}`;
+          return `${isDone ? "[x]" : "[ ]"} ${item}`;
         }),
         "",
       ]),
@@ -296,6 +311,29 @@ export default function MealsAndGroceryTab({
           </div>
         </div>
 
+        {/* Dietary Preference Quick Filter Pill Bar */}
+        <div className="flex flex-wrap items-center gap-1.5 no-print bg-peach-50/70 p-2 rounded-2xl border border-peach-200/70">
+          <span className="text-[11px] font-bold text-plum/65 px-2">Dietary Preference:</span>
+          {DIET_OPTIONS.map((diet) => {
+            const active = activeDiet === diet.id;
+            return (
+              <button
+                key={diet.id}
+                type="button"
+                onClick={() => handleSelectDiet(diet.id)}
+                className={`text-[11px] font-bold px-3 py-1 rounded-xl transition-all ${
+                  active
+                    ? "bg-plum text-white shadow-xs"
+                    : "bg-white text-plum/75 border border-peach-200 hover:border-peach-300"
+                }`}
+                title={diet.desc}
+              >
+                {diet.label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Regional Cuisine Selector */}
         <div className="flex flex-wrap items-center gap-1.5 no-print bg-cream-50 p-2 rounded-2xl border border-peach-200/70">
           <span className="text-[11px] font-bold text-plum/65 px-2">Kitchen Region:</span>
@@ -350,7 +388,7 @@ export default function MealsAndGroceryTab({
         <div className="grid sm:grid-cols-2 gap-3.5 pt-2">
           {mealSlots.map((item) => {
             const Icon = item.icon;
-            const guide = getMealGuidance(item.value, item.slot);
+            const guide = getMealGuidance(item.value, item.slot, activeDiet);
             const isRecipeOpen = expandedRecipeSlot === item.slot;
             return (
               <div
@@ -372,7 +410,7 @@ export default function MealsAndGroceryTab({
                           onSwapMeal(
                             dayIndex,
                             item.slot,
-                            getQuickBusyNightMeal(item.slot, foodPreference, item.value, activeRegion)
+                            getQuickBusyNightMeal(item.slot, activeDiet, item.value, activeRegion)
                           )
                         }
                         className="no-print text-[10px] font-bold bg-sage-100 hover:bg-sage-200 text-sage-800 px-2 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors"
@@ -386,7 +424,7 @@ export default function MealsAndGroceryTab({
                           onSwapMeal(
                             dayIndex,
                             item.slot,
-                            getAlternativeMeal(item.slot, foodPreference, item.value, activeRegion)
+                            getAlternativeMeal(item.slot, activeDiet, item.value, activeRegion)
                           )
                         }
                         className="no-print text-[10px] font-bold bg-peach-100 hover:bg-peach-200 text-plum px-2 py-0.5 rounded-full inline-flex items-center gap-1 transition-colors"
@@ -503,18 +541,18 @@ export default function MealsAndGroceryTab({
         </div>
 
         {/* Add Custom Pantry / Baby / Family Item */}
-        <form onSubmit={handleAddCustomGrocery} className="flex gap-2 no-print">
+        <form onSubmit={handleAddCustomGrocery} className="flex w-full items-center gap-2 no-print">
           <input
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="Add extra item (e.g. Milk, baby puffs, herbal tea)..."
-            className="flex-1 bg-cream-50 border-2 border-peach-200 rounded-xl px-4 py-2 text-xs focus:border-plum focus:outline-none"
+            placeholder="Add extra item (e.g. oats, baby puffs, herbal tea)..."
+            className="flex-1 min-w-0 bg-cream-50 border-2 border-peach-200 rounded-xl px-3.5 py-2 text-xs focus:border-plum focus:outline-none"
           />
           <button
             type="submit"
             disabled={!customInput.trim()}
-            className="btn-primary py-2 px-4 text-xs disabled:opacity-40"
+            className="btn-primary py-2 px-3.5 sm:px-4 text-xs shrink-0 whitespace-nowrap disabled:opacity-40"
           >
             <Plus className="w-3.5 h-3.5" /> Add
           </button>
@@ -536,7 +574,7 @@ export default function MealsAndGroceryTab({
                   {cat.items.map((item) => {
                     const key = toSlug(`w${selectedWeek + 1}_${item}`);
                     const isChecked = !!groceryChecked[key];
-                    const scaledItem = isCustomCat ? item : scaleQuantityText(item, activePortion);
+                    const scaledItem = item;
                     return (
                       <div
                         key={key}

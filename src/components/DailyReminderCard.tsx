@@ -1,13 +1,14 @@
 "use client";
 // =============================================================
 // DAILY REMINDER & HOME SCREEN CARD — 1-Tap Google Calendar /
-// Apple .ics daily 20-minute block + Home-Screen PWA tips.
+// Apple .ics daily movement block + Home-Screen PWA tips.
 // =============================================================
 import { useState } from "react";
 import { CalendarPlus, Bell, Smartphone, Check, ChevronDown, ChevronUp } from "lucide-react";
 
 interface DailyReminderCardProps {
   preferredTime?: string;
+  durationMinutes?: number;
   onSavePreferredTime?: (time: string) => Promise<void> | void;
   compact?: boolean;
 }
@@ -23,7 +24,7 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
-function getNextOccurrenceParts(timeHHMM: string) {
+function getNextOccurrenceParts(timeHHMM: string, durationMinutes: number) {
   const [hStr, mStr] = (timeHHMM || "07:30").split(":");
   const hour = Math.max(0, Math.min(23, Number(hStr) || 7));
   const minute = Math.max(0, Math.min(59, Number(mStr) || 30));
@@ -33,7 +34,7 @@ function getNextOccurrenceParts(timeHHMM: string) {
   if (start.getTime() < Date.now()) {
     start.setDate(start.getDate() + 1);
   }
-  const end = new Date(start.getTime() + 20 * 60 * 1000);
+  const end = new Date(start.getTime() + durationMinutes * 60 * 1000);
 
   const fmtLocal = (d: Date) =>
     `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(
@@ -48,6 +49,7 @@ function getNextOccurrenceParts(timeHHMM: string) {
 
 export default function DailyReminderCard({
   preferredTime = "07:30",
+  durationMinutes = 20,
   onSavePreferredTime,
   compact = false,
 }: DailyReminderCardProps) {
@@ -65,10 +67,10 @@ export default function DailyReminderCard({
   };
 
   const buildGoogleCalendarUrl = () => {
-    const { startStr, endStr } = getNextOccurrenceParts(time);
+    const { startStr, endStr } = getNextOccurrenceParts(time, durationMinutes);
     const params = new URLSearchParams({
       action: "TEMPLATE",
-      text: "Fit Mom 20: My 20-Min Daily Self-Care",
+      text: `Fit Mom 20: My ${durationMinutes}-Min Daily Self-Care`,
       details:
         "No guilt if today needs Gentle or 5-Min Rescue mode! Open your dashboard: https://fit-mom-28-aj.vercel.app/dashboard",
       dates: `${startStr}/${endStr}`,
@@ -78,7 +80,7 @@ export default function DailyReminderCard({
   };
 
   const handleDownloadIcs = () => {
-    const { startStr, endStr } = getNextOccurrenceParts(time);
+    const { startStr, endStr } = getNextOccurrenceParts(time, durationMinutes);
     const ics = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
@@ -89,8 +91,8 @@ export default function DailyReminderCard({
       `DTSTART:${startStr}`,
       `DTEND:${endStr}`,
       "RRULE:FREQ=DAILY",
-      "SUMMARY:Fit Mom 20 — 20-Min Daily Routine",
-      "DESCRIPTION:Time for 20 calm minutes (or 5-min rescue!). Open https://fit-mom-28-aj.vercel.app/dashboard",
+      `SUMMARY:Fit Mom 20 — ${durationMinutes}-Min Daily Routine`,
+      `DESCRIPTION:Time for ${durationMinutes} calm minutes (or 5-min rescue!). Open https://fit-mom-28-aj.vercel.app/dashboard`,
       "BEGIN:VALARM",
       "TRIGGER:-PT10M",
       "ACTION:DISPLAY",
@@ -116,10 +118,10 @@ export default function DailyReminderCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-heading font-bold text-lg text-plum flex items-center gap-2">
-            <Bell className="w-4 h-4 text-plum" /> Reserve Your Daily 20-Min Window
+            <Bell className="w-4 h-4 text-plum" /> Reserve Your Daily {durationMinutes}-Min Window
           </h3>
           <p className="text-xs text-plum/65 mt-0.5">
-            Busy days slip away easily — lock your workout onto your phone calendar in one tap.
+            Busy days slip away easily — lock your {durationMinutes}-min workout onto your phone calendar in one tap.
           </p>
         </div>
         {savedNotice && (

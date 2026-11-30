@@ -7,6 +7,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { FOOD_REGIONS, type FoodRegion } from "@/lib/foodRegions";
+import {
+  DIET_OPTIONS,
+  POSTPARTUM_TIMEFRAMES,
+  type PostpartumTimeframe,
+} from "@/lib/dietPreferences";
 import DailyReminderCard from "@/components/DailyReminderCard";
 import {
   ArrowLeft,
@@ -40,6 +45,7 @@ export default function SettingsPage() {
   const [exerciseLocation, setExerciseLocation] = useState<string>("home_no_equipment");
   const [hasBabyUnder1, setHasBabyUnder1] = useState<boolean>(false);
   const [deliveryType, setDeliveryType] = useState<"vaginal" | "c_section" | "not_applicable">("not_applicable");
+  const [postpartumTimeframe, setPostpartumTimeframe] = useState<PostpartumTimeframe>("3_12_months");
   const [isBreastfeeding, setIsBreastfeeding] = useState<boolean>(false);
   const [restDay, setRestDay] = useState<string>("Sunday");
   const [healthIssues, setHealthIssues] = useState<string[]>(["none"]);
@@ -67,6 +73,7 @@ export default function SettingsPage() {
       if (q.exerciseLocation) setExerciseLocation(q.exerciseLocation);
       if (typeof q.hasBabyUnder1 === "boolean") setHasBabyUnder1(q.hasBabyUnder1);
       if (q.deliveryType) setDeliveryType(q.deliveryType);
+      if (q.postpartumTimeframe) setPostpartumTimeframe(q.postpartumTimeframe);
       if (typeof q.isBreastfeeding === "boolean") setIsBreastfeeding(q.isBreastfeeding);
       if (q.restDay) setRestDay(String(q.restDay));
       if (Array.isArray(q.healthIssues)) setHealthIssues(q.healthIssues);
@@ -94,6 +101,12 @@ export default function SettingsPage() {
     setSaving(true);
     setSuccessMessage("");
 
+    const isPostpartumUnder1 =
+      deliveryType !== "not_applicable" &&
+      (postpartumTimeframe === "0_6_weeks" ||
+        postpartumTimeframe === "6_12_weeks" ||
+        postpartumTimeframe === "3_12_months");
+
     const updatedAnswers = {
       ...(userData?.quizAnswers || {}),
       age,
@@ -101,8 +114,9 @@ export default function SettingsPage() {
       goalWeight,
       exerciseMinutes,
       exerciseLocation,
-      hasBabyUnder1,
-      deliveryType: hasBabyUnder1 ? deliveryType : "not_applicable",
+      hasBabyUnder1: deliveryType === "not_applicable" ? false : hasBabyUnder1 || isPostpartumUnder1,
+      deliveryType,
+      postpartumTimeframe: deliveryType === "not_applicable" ? undefined : postpartumTimeframe,
       isBreastfeeding,
       restDay,
       healthIssues,
@@ -181,7 +195,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-cream text-plum py-10 px-4 sm:px-6">
+    <main className="min-h-screen bg-cream text-plum py-10 pb-24 px-4 sm:px-6">
       <div className="max-w-2xl mx-auto space-y-6">
         {/* Navigation & Header */}
         <div className="flex items-center justify-between">
@@ -316,63 +330,116 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            {/* Baby Under 1 */}
-            <div>
-              <label className="block text-sm font-bold text-plum mb-2 flex items-center gap-2">
-                <Baby className="w-4 h-4 text-plum" /> Baby Under 1 Year Old?
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setHasBabyUnder1(true)}
-                  className={`py-3 px-4 rounded-xl border-2 text-sm font-bold transition-all ${
-                    hasBabyUnder1
-                      ? "border-plum bg-peach-100/70 text-plum"
-                      : "border-peach-200 bg-cream-50 text-plum/70"
-                  }`}
-                >
-                  Yes (Gentle Postpartum)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHasBabyUnder1(false);
-                    setDeliveryType("not_applicable");
-                  }}
-                  className={`py-3 px-4 rounded-xl border-2 text-sm font-bold transition-all ${
-                    !hasBabyUnder1
-                      ? "border-plum bg-peach-100/70 text-plum"
-                      : "border-peach-200 bg-cream-50 text-plum/70"
-                  }`}
-                >
-                  No
-                </button>
+            {/* Optional Recovery Profile Card */}
+            <div className="bg-peach-50/70 border border-peach-200 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="text-sm font-bold text-plum flex items-center gap-2">
+                    <Baby className="w-4 h-4 text-plum" /> Recovery Profile (Optional)
+                  </label>
+                  <p className="text-[11px] text-plum/65 mt-0.5">
+                    Tailors Gentle Recovery Mode and filters out crunches, planks, and jarring impact moves.
+                  </p>
+                </div>
+                {(deliveryType === "c_section" &&
+                  (postpartumTimeframe === "0_6_weeks" || postpartumTimeframe === "6_12_weeks")) ||
+                healthIssues.includes("diastasis_recti") ||
+                healthIssues.includes("pelvic_heaviness") ? (
+                  <span className="text-[10px] font-bold bg-sage-100 text-sage-800 px-2.5 py-1 rounded-full border border-sage-200">
+                    Tailored Core Protection On
+                  </span>
+                ) : null}
               </div>
 
-              {hasBabyUnder1 && (
-                <div className="mt-2.5 grid grid-cols-3 gap-2 text-xs font-semibold">
+              {/* Stage */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-plum/75">Stage</span>
+                <div className="grid sm:grid-cols-3 gap-2 text-xs font-semibold">
                   {[
-                    { id: "vaginal", label: "Vaginal Birth" },
-                    { id: "c_section", label: "C-Section Scar" },
-                    { id: "not_applicable", label: "Skip" },
+                    { id: "vaginal", label: "Vaginal Delivery" },
+                    { id: "c_section", label: "C-Section Recovery" },
+                    { id: "not_applicable", label: "Not Postpartum / General Fitness" },
                   ].map((opt) => (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() =>
-                        setDeliveryType(opt.id as "vaginal" | "c_section" | "not_applicable")
-                      }
-                      className={`py-2 px-2 rounded-xl border transition-all ${
+                      onClick={() => {
+                        const nextType = opt.id as "vaginal" | "c_section" | "not_applicable";
+                        setDeliveryType(nextType);
+                        setHasBabyUnder1(
+                          nextType !== "not_applicable" && postpartumTimeframe !== "1_plus_year"
+                        );
+                      }}
+                      className={`p-2.5 rounded-xl border-2 text-center transition-all ${
                         deliveryType === opt.id
-                          ? "bg-plum text-white border-plum"
-                          : "bg-cream-50 text-plum/75 border-peach-200"
+                          ? "bg-plum text-white border-plum shadow-xs"
+                          : "bg-white text-plum/75 border-peach-200 hover:border-peach-300"
                       }`}
                     >
                       {opt.label}
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Time Postpartum */}
+              {deliveryType !== "not_applicable" && (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-bold text-plum/75">Time Postpartum</span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
+                    {POSTPARTUM_TIMEFRAMES.map((tf) => (
+                      <button
+                        key={tf.id}
+                        type="button"
+                        onClick={() => {
+                          setPostpartumTimeframe(tf.id);
+                          setHasBabyUnder1(tf.id !== "1_plus_year");
+                        }}
+                        className={`py-2 px-2.5 rounded-xl border-2 transition-all ${
+                          postpartumTimeframe === tf.id
+                            ? "border-plum bg-peach-100/80 text-plum"
+                            : "border-peach-200 bg-white text-plum/70 hover:border-peach-300"
+                        }`}
+                      >
+                        {tf.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
+
+              {/* Safety Checkboxes */}
+              <div className="space-y-1.5">
+                <span className="block text-xs font-bold text-plum/75">
+                  Safety Checkboxes
+                </span>
+                <div className="grid sm:grid-cols-2 gap-2 text-xs font-semibold">
+                  {[
+                    { id: "diastasis_recti", label: "Diastasis Recti / Core Separation" },
+                    { id: "pelvic_heaviness", label: "Pelvic Heaviness / Leaking" },
+                  ].map((cb) => {
+                    const checked = healthIssues.includes(cb.id);
+                    return (
+                      <label
+                        key={cb.id}
+                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border-2 cursor-pointer transition-all ${
+                          checked
+                            ? "border-plum bg-white text-plum shadow-xs"
+                            : "border-peach-200 bg-white/70 text-plum/75"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleHealthIssue(cb.id)}
+                          className="accent-plum w-4 h-4 rounded shrink-0"
+                        />
+                        <span>{cb.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Breastfeeding / Hydration Goal */}
@@ -468,28 +535,29 @@ export default function SettingsPage() {
             {/* Food Preference */}
             <div>
               <label className="block text-sm font-bold text-plum mb-2 flex items-center gap-2">
-                <Salad className="w-4 h-4 text-plum" /> Food & Recipe Preference
+                <Salad className="w-4 h-4 text-plum" /> Dietary Preference
               </label>
-              <div className="grid sm:grid-cols-3 gap-2 text-xs font-semibold">
-                {[
-                  { id: "vegetarian", label: "Vegetarian", icon: Salad },
-                  { id: "non_vegetarian", label: "Non-Veg", icon: Beef },
-                  { id: "eggs_only", label: "Eggs Only", icon: Egg },
-                ].map((diet) => {
-                  const Icon = diet.icon;
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-semibold">
+                {DIET_OPTIONS.map((diet) => {
+                  const Icon =
+                    diet.id === "non_vegetarian"
+                      ? Beef
+                      : diet.id === "eggs_only"
+                      ? Egg
+                      : Salad;
                   const isSelected = foodPreference === diet.id;
                   return (
                     <button
                       key={diet.id}
                       type="button"
                       onClick={() => setFoodPreference(diet.id)}
-                      className={`p-3 rounded-xl border-2 flex items-center justify-center gap-2 ${
+                      className={`p-3 rounded-xl border-2 flex items-center justify-center gap-2 transition-all ${
                         isSelected
                           ? "border-plum bg-peach-100/70 text-plum"
-                          : "border-peach-200 bg-cream-50 text-plum/60"
+                          : "border-peach-200 bg-cream-50 text-plum/60 hover:border-peach-300"
                       }`}
                     >
-                      <Icon className="w-4 h-4" />
+                      <Icon className="w-4 h-4 shrink-0" />
                       <span>{diet.label}</span>
                     </button>
                   );
@@ -556,6 +624,7 @@ export default function SettingsPage() {
         {/* Daily Window & Calendar Reminder Card */}
         <DailyReminderCard
           preferredTime={userData?.progress?.preferredWorkoutTime || "07:30"}
+          durationMinutes={exerciseMinutes}
           onSavePreferredTime={async (time) => {
             await updateUserDocument({ "progress.preferredWorkoutTime": time });
           }}

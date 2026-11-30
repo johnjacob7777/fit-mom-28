@@ -4,8 +4,9 @@
 // with breathing cues, safe form notes, gentle chime, and
 // simple timer toggle.
 // =============================================================
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Exercise, WorkoutDay, enrichExercise } from "@/lib/planGenerator";
+import { isKegelExerciseName } from "@/lib/exerciseMedia";
 import ExerciseDemoDisplay from "@/components/ExerciseDemoDisplay";
 import BreathingPacer from "@/components/BreathingPacer";
 import {
@@ -33,6 +34,7 @@ interface SessionStep {
   title: string;
   durationLabel: string;
   seconds: number;
+  posterUrl?: string;
   focus: string;
   formCues: string[];
   breathingCue: string;
@@ -93,7 +95,8 @@ export default function GuidedWorkoutPlayer({
   const [soundOn, setSoundOn] = useState<boolean>(true);
   const [voiceOn, setVoiceOn] = useState<boolean>(false);
   const [showGentleTip, setShowGentleTip] = useState<boolean>(isGentleMode);
-  const [showBreathVideo, setShowBreathVideo] = useState<boolean>(false);
+  const lastSpokenStepKeyRef = useRef<string>("");
+  const lastSpokenTickKeyRef = useRef<string>("");
 
   // Sync gentle tip display when parent gentle mode toggles
   useEffect(() => {
@@ -112,6 +115,7 @@ export default function GuidedWorkoutPlayer({
         title: ex.name,
         durationLabel: ex.duration,
         seconds: ex.seconds || 45,
+        posterUrl: ex.posterUrl,
         focus: ex.focus || "Warm-Up",
         formCues: ex.formCues || [],
         breathingCue: ex.breathingCue || "Slow steady nasal breathing.",
@@ -130,6 +134,7 @@ export default function GuidedWorkoutPlayer({
           title: ex.name,
           durationLabel: ex.duration,
           seconds: ex.seconds || 50,
+          posterUrl: ex.posterUrl,
           focus: ex.focus || "Strength",
           formCues: ex.formCues || [],
           breathingCue: ex.breathingCue || "Exhale smoothly on effort.",
@@ -166,6 +171,7 @@ export default function GuidedWorkoutPlayer({
         title: ex.name,
         durationLabel: ex.duration,
         seconds: ex.seconds || 50,
+        posterUrl: ex.posterUrl,
         focus: ex.focus || "Restore",
         formCues: ex.formCues || [],
         breathingCue: ex.breathingCue || "Slow restorative sighing exhale.",
@@ -193,15 +199,17 @@ export default function GuidedWorkoutPlayer({
     setSimpleSecondsLeft(targetMinutes * 60);
     setIsRunning(false);
     setSessionFinished(false);
+    lastSpokenStepKeyRef.current = "";
+    lastSpokenTickKeyRef.current = "";
   }, [workout.day, workout.week, steps, targetMinutes]);
 
   const currentStep = steps[stepIndex] || steps[0];
 
   // Voice Coach speaker (Web Speech API, completely free & safe for sleeping babies when muted)
-  const speakPrompt = useCallback((text: string) => {
+  const speakPrompt = useCallback((text: string, interrupt = true) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
     try {
-      window.speechSynthesis.cancel();
+      if (interrupt) window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.rate = 0.94;
       utter.pitch = 1.02;
@@ -211,22 +219,72 @@ export default function GuidedWorkoutPlayer({
     }
   }, []);
 
+  // Cancel speech cleanly when paused or voice toggled off
   useEffect(() => {
-    if (mode !== "guided" || !isRunning || !voiceOn || sessionFinished || !currentStep) {
+    if (!voiceOn || !isRunning || mode !== "guided" || sessionFinished) {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
+      }
+      if (!isRunning) {
+        lastSpokenStepKeyRef.current = "";
+        lastSpokenTickKeyRef.current = "";
+      }
+    }
+  }, [voiceOn, isRunning, mode, sessionFinished]);
+
+  // Step transition speech cue ("Next up: ...")
+  useEffect(() => {
+    if (mode !== "guided" || !isRunning || !voiceOn || sessionFinished || !currentStep) return;
+    const stepKey = `${currentStep.id}:${stepIndex}`;
+    if (lastSpokenStepKeyRef.current === stepKey) return;
+    lastSpokenStepKeyRef.current = stepKey;
+
+    const isKegel = isKegelExerciseName(currentStep.title);
+    const leadPrefix = stepIndex === 0 ? "Let's begin:" : "Next up:";
+    const cueText = isKegel
+      ? "Rep 1. Lift and hold gently."
+      : currentStep.formCues?.[0] || currentStep.breathingCue;
+    speakPrompt(`${leadPrefix} ${currentStep.title}. ${cueText}`, true);
+  }, [mode, isRunning, voiceOn, sessionFinished, currentStep, stepIndex, speakPrompt]);
+
+  // Mid-step posture/breathing cues, Kegel hold/relax cues, and soft 3-2-1 countdown
+  useEffect(() => {
+    if (mode !== "guided" || !isRunning || !voiceOn || sessionFinished || !currentStep) return;
+    const tickKey = `${currentStep.id}:${stepSecondsLeft}`;
+    if (lastSpokenTickKeyRef.current === tickKey) return;
+    lastSpokenTickKeyRef.current = tickKey;
+
+    const totalSecs = currentStep.seconds;
+    const elapsed = totalSecs - stepSecondsLeft;
+    if (elapsed <= 0) return;
+
+    const isKegel = isKegelExerciseName(currentStep.title);
+
+    // 1. Soft 3, 2, 1 transition countdown
+    if (totalSecs >= 8 && (stepSecondsLeft === 3 || stepSecondsLeft === 2 || stepSecondsLeft === 1)) {
+      speakPrompt(String(stepSecondsLeft), false);
+      return;
+    }
+
+    // 2. Live Kegel rep hold/relax phase cues
+    if (isKegel && stepSecondsLeft > 3) {
+      const phaseSec = elapsed % 10;
+      const repNum = Math.floor(elapsed / 10) + 1;
+      if (phaseSec === 0) {
+        speakPrompt(`Rep ${repNum}. Lift and hold.`, true);
+      } else if (phaseSec === 5) {
+        speakPrompt("Now relax completely.", true);
       }
       return;
     }
-    const cueText = currentStep.formCues?.[0] || currentStep.breathingCue;
-    speakPrompt(`${currentStep.title}. ${cueText}`);
 
-    return () => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, [mode, isRunning, voiceOn, sessionFinished, currentStep, speakPrompt]);
+    // 3. Halfway posture / breathing cue for steady movements
+    const midpoint = Math.floor(totalSecs / 2);
+    if (!isKegel && totalSecs >= 16 && stepSecondsLeft === midpoint && stepSecondsLeft > 4) {
+      const midCue = currentStep.breathingCue || currentStep.formCues?.[1] || "Relax your shoulders and breathe steadily.";
+      speakPrompt(`Halfway there. ${midCue}`, true);
+    }
+  }, [mode, isRunning, voiceOn, sessionFinished, currentStep, stepSecondsLeft, speakPrompt]);
 
   const goToStep = useCallback(
     (nextIdx: number, keepRunning = false) => {
@@ -505,36 +563,23 @@ export default function GuidedWorkoutPlayer({
                 </div>
               </div>
 
-              {/* Guided Video Demonstration OR Interactive 4-6 Breathing Pacer */}
+              {/* Guided Native Video Clip OR Interactive Kegel / 4-6 Breathing Pacer */}
               {currentStep.phase === "Breathe & Sip" ? (
-                <BreathingPacer controlledActive={isRunning} compact={compact} />
-              ) : currentStep.title.toLowerCase().includes("deep breathing") ? (
-                <div className="space-y-2">
-                  {showBreathVideo ? (
-                    <ExerciseDemoDisplay
-                      exerciseName={currentStep.title}
-                      isPlaying={isRunning}
-                      compact={compact}
-                    />
-                  ) : (
-                    <BreathingPacer controlledActive={isRunning} compact={compact} />
-                  )}
-                  <div className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => setShowBreathVideo(!showBreathVideo)}
-                      className="text-[11px] font-bold text-plum/70 hover:text-plum underline"
-                    >
-                      {showBreathVideo
-                        ? "Switch back to visual 4-6 pacer"
-                        : "Watch YouTube breathing tutorial instead"}
-                    </button>
-                  </div>
-                </div>
+                <BreathingPacer
+                  mode="breath"
+                  controlledActive={isRunning}
+                  controlledSecondsLeft={stepSecondsLeft}
+                  totalSeconds={currentStep.seconds}
+                  compact={compact}
+                />
               ) : (
                 <ExerciseDemoDisplay
                   exerciseName={currentStep.title}
                   isPlaying={isRunning}
+                  posterUrl={currentStep.posterUrl}
+                  secondsLeft={stepSecondsLeft}
+                  totalSeconds={currentStep.seconds}
+                  breathingCue={currentStep.breathingCue}
                   compact={compact}
                 />
               )}

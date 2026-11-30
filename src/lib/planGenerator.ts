@@ -8,7 +8,20 @@
 // Types
 // =========================================================
 import { FOOD_REGIONS, type FoodRegion } from "./foodRegions";
-export { FOOD_REGIONS, type FoodRegion };
+import {
+  DIET_OPTIONS,
+  POSTPARTUM_TIMEFRAMES,
+  type DietPreference,
+  type PostpartumTimeframe,
+} from "./dietPreferences";
+export {
+  FOOD_REGIONS,
+  DIET_OPTIONS,
+  POSTPARTUM_TIMEFRAMES,
+  type FoodRegion,
+  type DietPreference,
+  type PostpartumTimeframe,
+};
 
 export interface QuizAnswers {
   age: string;
@@ -16,12 +29,14 @@ export interface QuizAnswers {
   goalWeight: string;
   hasBabyUnder1: boolean;
   deliveryType?: "vaginal" | "c_section" | "not_applicable";
+  postpartumTimeframe?: PostpartumTimeframe;
   isBreastfeeding?: boolean;
   restDay?: string;           // "Sunday" default, or any day Monday-Sunday
   exerciseMinutes: number;    // 10, 20, or 30
   exerciseLocation: string;   // "home_no_equipment" | "home_light_equipment"
+  scheduleMode?: "daily" | "phase_2" | "maintenance_3x";
   healthIssues: string[];     // ["back_pain", "knee_pain", "diastasis_recti", "c_section_recovery", "pelvic_heaviness", "other", "none"]
-  foodPreference: string;     // "vegetarian" | "non_vegetarian" | "eggs_only"
+  foodPreference: string;     // "vegetarian" | "eggs_only" | "non_vegetarian" | "dairy_free"
   foodRegion?: FoodRegion;
 }
 
@@ -29,6 +44,7 @@ export interface Exercise {
   name: string;
   duration: string;           // e.g. "12 reps" or "45 seconds"
   seconds?: number;           // Used by the guided step-by-step timer
+  posterUrl?: string;         // Optional poster image for native demo player
   focus?: string;             // e.g. "Glutes & Pelvic Floor"
   formCues?: string[];        // Quick, safe form guidance
   breathingCue?: string;      // Pelvic-floor friendly breathing tip
@@ -73,6 +89,7 @@ export interface Plan {
   meals: MealDay[];
   isGentle: boolean;
   doctorReminder: boolean;
+  programMode?: "daily" | "phase_2" | "maintenance_3x";
   motivationalMessages: string[];
 }
 
@@ -621,15 +638,15 @@ const GENTLE_EXERCISES: Exercise[] = [
   },
   {
     name: "Pelvic floor squeeze (Kegels) & Breath",
-    duration: "10 reps, hold 5s (60s)",
-    seconds: 60,
+    duration: "10 reps, 5s hold + 5s relax (01:40)",
+    seconds: 100,
     focus: "Pelvic Recovery",
     formCues: [
-      "Sit or lie comfortably; gently lift pelvic floor up & inward on exhale.",
-      "Fully relax and soften completely between every repetition.",
+      "Exhale & lift your pelvic floor gently upward for 5 seconds without squeezing glutes.",
+      "Inhale and soften completely for a full 5 seconds between every repetition.",
     ],
-    breathingCue: "Inhale relax belly/pelvis; exhale gentle lift + hug baby-muscle in.",
-    gentleVariation: "Hold for 2–3 seconds instead of 5 if fatiguing.",
+    breathingCue: "5s Exhale & Lift (Hold) → 5s Inhale & Fully Relax.",
+    gentleVariation: "Hold lightly for 3 seconds and rest 7 seconds if pelvic muscles feel tired.",
   },
   {
     name: "Gentle glute bridges",
@@ -937,6 +954,7 @@ const DIASTASIS_OR_CS_AVOID = [
   "Plank hold",
   "Side plank (each side)",
   "Bicycle crunches",
+  "Dead bugs",
   "Mountain climbers (slow)",
   "Inchworms",
   "Jumping jacks (low impact: step-out jacks)",
@@ -948,12 +966,39 @@ const PELVIC_AVOID = [
   "Reverse lunges",
   "Sumo squats",
   "Dumbbell lunges",
+  "Plank hold",
+  "Bicycle crunches",
 ];
+
+/** True when C-Section (<12 weeks), Diastasis Recti, or Pelvic Heaviness requires tailored recovery protection */
+export function isCorePelvicRecovery(answers: Partial<QuizAnswers>): boolean {
+  const issues = Array.isArray(answers.healthIssues) ? answers.healthIssues : [];
+  const isEarlyCSection =
+    answers.deliveryType === "c_section" &&
+    (!answers.postpartumTimeframe ||
+      answers.postpartumTimeframe === "0_6_weeks" ||
+      answers.postpartumTimeframe === "6_12_weeks");
+
+  return (
+    Boolean(answers.hasBabyUnder1) ||
+    isEarlyCSection ||
+    issues.includes("c_section_recovery") ||
+    issues.includes("diastasis_recti") ||
+    issues.includes("pelvic_heaviness")
+  );
+}
+
+/** True when Gentle Recovery Mode should activate automatically */
+export function isRecoveryGentleActive(answers: Partial<QuizAnswers>): boolean {
+  const issues = Array.isArray(answers.healthIssues) ? answers.healthIssues : [];
+  return isCorePelvicRecovery(answers) || issues.some((i) => i !== "none");
+}
 
 /** Builds the merged avoid list matching user's health & postpartum flags */
 export function getSafeAvoidList(
   healthIssues: string[] = [],
-  deliveryType?: string
+  deliveryType?: string,
+  postpartumTimeframe?: string
 ): string[] {
   const avoid = new Set<string>();
   if (healthIssues.includes("knee_pain")) {
@@ -962,8 +1007,14 @@ export function getSafeAvoidList(
   if (healthIssues.includes("back_pain")) {
     BACK_AVOID.forEach((x) => avoid.add(x));
   }
+  const isEarlyCSection =
+    deliveryType === "c_section" &&
+    (!postpartumTimeframe ||
+      postpartumTimeframe === "0_6_weeks" ||
+      postpartumTimeframe === "6_12_weeks" ||
+      postpartumTimeframe === "3_12_months");
   if (
-    deliveryType === "c_section" ||
+    isEarlyCSection ||
     healthIssues.includes("c_section_recovery") ||
     healthIssues.includes("diastasis_recti")
   ) {
@@ -978,34 +1029,34 @@ export function getSafeAvoidList(
 // =========================================================
 // Meal pools & Smart Meal Guidance
 // =========================================================
-type DietKey = "vegetarian" | "non_vegetarian" | "eggs_only";
+type DietKey = DietPreference;
 type MealSlot = "breakfast" | "lunch" | "dinner" | "snack";
 type DietMealMap = Record<MealSlot, string[]>;
 
 const MEALS_VEG: DietMealMap = {
   breakfast: [
+    "Moong dal chilla with paneer & mint chutney",
     "Oats porridge with banana and honey",
     "Idli with coconut chutney",
     "Poha with peanuts and veggies",
     "Ragi dosa with sambar",
     "Whole wheat toast with peanut butter and fruit",
     "Upma with vegetables",
-    "Muesli with curd and berries",
     "Besan chilla with mint chutney",
   ],
   lunch: [
     "Dal + brown rice + seasonal sabzi + salad",
-    "Rajma chawal with raita",
+    "Rajma & chana protein bowl with cucumber raita",
     "Chole with 2 rotis + cucumber salad",
     "Mixed veg pulao with dal + curd",
     "Palak paneer with 2 rotis + buttermilk",
     "Sambar rice with papad + curd",
-    "Stuffed paratha with curd + pickle",
+    "Soya bhurji + 2 phulka rotis + kachumber",
   ],
   dinner: [
     "Moong dal khichdi with ghee",
     "Vegetable soup + 1 roti + paneer bhurji",
-    "Tofu stir-fry with steamed rice",
+    "Tofu & soya bhurji stir-fry with steamed rice",
     "Dal tadka + 2 rotis + salad",
     "Mixed veg curry + quinoa or rice",
     "Methi thepla with curd",
@@ -1099,6 +1150,46 @@ const MEALS_EGGS: DietMealMap = {
     "Carrot & cucumber sticks with hummus",
     "Buttermilk (chaas)",
     "Roasted chana",
+  ],
+};
+
+const MEALS_DAIRY_FREE: DietMealMap = {
+  breakfast: [
+    "Oats porridge cooked in almond milk with berries & chia",
+    "Moong dal chilla with green mint chutney",
+    "Idli with fresh coconut chutney & sambar",
+    "Poha with peanuts, peas & lemon",
+    "Besan chilla with coriander chutney",
+    "Whole-grain sourdough toast with mashed avocado & hemp seeds",
+    "Ragi malt with coconut milk & sliced banana",
+    "Soya & veggie upma with curry leaves",
+  ],
+  lunch: [
+    "Toor dal + brown rice + bhindi sabzi + kachumber",
+    "Rajma & chana protein bowl + cucumber mint salad",
+    "Soya bhurji + 2 phulka rotis + tomato salad",
+    "Sambar rice + toasted cumin beans poriyal",
+    "Tofu stir-fry bowl with brown rice & sesame",
+    "Chole with 2 rotis + sliced onions & lemon",
+    "Mediterranean chickpea quinoa salad with olive oil",
+  ],
+  dinner: [
+    "Moong dal khichdi cooked in olive oil with jeera",
+    "Vegetable soup + tofu bhurji + 1 phulka roti",
+    "Tofu & broccoli sheet-pan stir-fry over brown rice",
+    "Dal tadka (oil tempered) + 2 rotis + green salad",
+    "Appam with coconut-milk vegetable stew",
+    "Baingan bharta + 2 rotis + carrot cucumber sticks",
+    "Lentil spinach soup + avocado multigrain toast",
+  ],
+  snack: [
+    "A handful of roasted makhana (lightly salted in olive oil)",
+    "Carrot and cucumber sticks with classic hummus",
+    "Handful of soaked almonds and walnuts",
+    "Sprouts chaat with lemon & coriander",
+    "Roasted chana",
+    "Apple slices with peanut or almond butter",
+    "Fresh tender coconut water + roasted peanuts",
   ],
 };
 
@@ -1215,6 +1306,44 @@ const NORTH_INDIAN_MEALS: Record<DietKey, DietMealMap> = {
       "Handful of almonds and walnuts",
       "Fruit chaat",
       "Sprouts salad",
+    ],
+  },
+  dairy_free: {
+    breakfast: [
+      "Moong dal chilla with pudina chutney",
+      "Besan chilla with grated bottle gourd & tomato chutney",
+      "Poha with peanuts, peas & fresh lemon",
+      "Oats porridge in almond milk with soaked almonds",
+      "Daliya vegetable khichdi (olive-oil tempered)",
+      "Soya bhurji stuffed multigrain toast",
+      "Ragi & banana porridge in coconut milk",
+    ],
+    lunch: [
+      "Rajma chawal with kachumber salad (zero curd)",
+      "Soya bhurji + 2 phulka rotis + cucumber slices",
+      "Chole with 2 phulka rotis + mint onion salad",
+      "Toor dal + jeera rice + bhindi sabzi (oil tempered)",
+      "Tofu palak gravy + 2 rotis + fresh tomato salad",
+      "Lauki chana dal + 2 rotis + lemon juice",
+      "Aloo matar sabzi + 2 phulka rotis + sprouts salad",
+    ],
+    dinner: [
+      "Moong dal khichdi with roasted jeera & olive oil",
+      "Dal tadka (mustard/olive oil) + 2 phulka rotis + salad",
+      "Tofu bhurji + 1 phulka roti + tomato soup",
+      "Baingan bharta + 2 rotis + carrot cucumber sticks",
+      "Daliya vegetable porridge + sauteed beans",
+      "Mixed veg curry + 2 rotis + pudina chutney",
+      "Moong soup + grilled tofu & bell peppers",
+    ],
+    snack: [
+      "Roasted makhana tossed in olive oil & black salt",
+      "Roasted chana",
+      "Sprouts salad with lemon & chaat masala",
+      "Soaked almonds & walnuts",
+      "Fruit chaat with roasted jeera",
+      "Steamed sweet corn chaat with lime",
+      "Cucumber & carrot sticks with hummus",
     ],
   },
 };
@@ -1334,6 +1463,44 @@ const SOUTH_INDIAN_MEALS: Record<DietKey, DietMealMap> = {
       "Roasted makhana",
     ],
   },
+  dairy_free: {
+    breakfast: [
+      "Idli with sambar and fresh coconut chutney",
+      "Ragi dosa with tomato onion chutney",
+      "Appam with coconut milk vegetable stew",
+      "Pesarattu (moong dosa) with ginger chutney",
+      "Vegetable rava upma in coconut oil with cashews",
+      "Ragi malt with coconut milk & banana",
+      "Idiyappam with coconut lentil curry",
+    ],
+    lunch: [
+      "Toor dal + steamed rice + rasam + beans poriyal",
+      "Sambar rice + beetroot & coconut stir-fry",
+      "Lemon rice with peanuts + chickpea sundal",
+      "Vegetable kootu (coconut base) + rice + roasted papad",
+      "Tomato rasam rice + soya chunks stir-fry",
+      "Coconut-milk avial + red matta/brown rice",
+      "Moong dal khichdi (coconut oil) + carrot poriyal",
+    ],
+    dinner: [
+      "Soft dosa (2) with mild coconut chutney & sambar",
+      "Idiyappam with coconut milk vegetable kurma",
+      "Vegetable uttapam with tomato & mint chutney",
+      "Light garlic rasam + steamed rice + cabbage poriyal",
+      "Adai dosa with roasted gram chutney",
+      "Pesarattu (2) + warm clear vegetable soup",
+      "Tofu & drumstick pepper curry with 2 idlis",
+    ],
+    snack: [
+      "Steamed chickpea sundal with grated coconut",
+      "Tender coconut water + soaked almonds",
+      "Ripe banana + roasted peanuts",
+      "Roasted chana",
+      "Cucumber & carrot sticks with lime & salt",
+      "Roasted makhana in olive oil",
+      "Spiced lentil vadai (baked) or steamed sprouts",
+    ],
+  },
 };
 
 const WESTERN_GLOBAL_MEALS: Record<DietKey, DietMealMap> = {
@@ -1451,6 +1618,44 @@ const WESTERN_GLOBAL_MEALS: Record<DietKey, DietMealMap> = {
       "Cottage cheese with berries",
     ],
   },
+  dairy_free: {
+    breakfast: [
+      "Berry chia overnight oats in unsweetened almond milk",
+      "Whole-grain sourdough toast with mashed avocado & hemp seeds",
+      "Warm banana oat pancakes (almond milk + chia)",
+      "Peanut butter banana smoothie bowl with oat milk",
+      "Warm cinnamon apple quinoa porridge with walnuts",
+      "Scrambled herb tofu on sprouted whole-grain toast",
+      "Coconut-yogurt berry parfait with pumpkin seeds",
+    ],
+    lunch: [
+      "Mediterranean chickpea quinoa bowl with olive-lemon dressing",
+      "Lentil & spinach vegetable soup with whole-grain bread",
+      "Roasted veggie & classic hummus whole-grain wrap",
+      "Whole-wheat white bean, garlic & kale pasta",
+      "Black bean, sweet corn & avocado brown rice bowl",
+      "Herbed baked tofu salad with cherry tomatoes & olive oil",
+      "Roasted sweet potato & black bean quinoa bowl",
+    ],
+    dinner: [
+      "Herb-roasted veggies & baked tofu over brown rice",
+      "Whole-wheat veggie olive-oil herb pasta + green salad",
+      "Loaded baked sweet potato with black beans & guacamole",
+      "Minestrone vegetable bean soup + warm roll",
+      "Tofu & broccoli sheet-pan stir-fry over jasmine/brown rice",
+      "Coconut-milk red lentil curry over steamed rice",
+      "Chickpea & roasted veggie pita pocket with lemon tahini",
+    ],
+    snack: [
+      "Apple slices with peanut or almond butter",
+      "Carrot & bell pepper sticks with classic hummus",
+      "Handful of walnuts and pumpkin seeds",
+      "Dairy-free coconut yogurt with fresh berries",
+      "Roasted almonds & a ripe pear",
+      "Edamame or roasted chickpeas with sea salt",
+      "Whole-grain crackers with guacamole",
+    ],
+  },
 };
 
 const REGIONAL_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
@@ -1458,6 +1663,7 @@ const REGIONAL_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
     vegetarian: MEALS_VEG,
     non_vegetarian: MEALS_NONVEG,
     eggs_only: MEALS_EGGS,
+    dairy_free: MEALS_DAIRY_FREE,
   },
   north_indian: NORTH_INDIAN_MEALS,
   south_indian: SOUTH_INDIAN_MEALS,
@@ -1523,6 +1729,24 @@ const REGIONAL_QUICK_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
         "Roasted chana",
       ],
     },
+    dairy_free: {
+      breakfast: [
+        "Oats porridge cooked in almond milk with berries & chia",
+        "Poha with peanuts, peas & lemon",
+      ],
+      lunch: [
+        "Sprouts chaat with lemon & coriander",
+        "Rajma & chana protein bowl + cucumber mint salad",
+      ],
+      dinner: [
+        "Moong dal khichdi cooked in olive oil with jeera",
+        "Besan chilla with coriander chutney",
+      ],
+      snack: [
+        "A handful of roasted makhana (lightly salted in olive oil)",
+        "Roasted chana",
+      ],
+    },
   },
   north_indian: {
     vegetarian: {
@@ -1542,6 +1766,12 @@ const REGIONAL_QUICK_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
       lunch: ["Egg fried rice with veggies", "Grilled chicken wrap + cucumber"],
       dinner: ["Chicken soup + 1 phulka roti + salad", "Egg bhurji + 2 rotis + tomato soup"],
       snack: ["Boiled egg with salt and pepper", "A handful of roasted makhana"],
+    },
+    dairy_free: {
+      breakfast: ["Poha with peanuts, peas & fresh lemon", "Moong dal chilla with pudina chutney"],
+      lunch: ["Soya bhurji + 2 phulka rotis + cucumber slices", "Sprouts salad with lemon & chaat masala"],
+      dinner: ["Moong dal khichdi with roasted jeera & olive oil", "Tofu bhurji + 1 phulka roti + tomato soup"],
+      snack: ["Roasted makhana tossed in olive oil & black salt", "Roasted chana"],
     },
   },
   south_indian: {
@@ -1563,6 +1793,12 @@ const REGIONAL_QUICK_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
       dinner: ["Light chicken soup + 2 idlis", "Curd rice + shredded pepper chicken"],
       snack: ["Pepper boiled egg", "Spiced buttermilk (neer mor)"],
     },
+    dairy_free: {
+      breakfast: ["Idli with sambar and fresh coconut chutney", "Pesarattu (moong dosa) with ginger chutney"],
+      lunch: ["Lemon rice with peanuts + chickpea sundal", "Tomato rasam rice + soya chunks stir-fry"],
+      dinner: ["Soft dosa (2) with mild coconut chutney & sambar", "Pesarattu (2) + warm clear vegetable soup"],
+      snack: ["Tender coconut water + soaked almonds", "Ripe banana + roasted peanuts"],
+    },
   },
   western_global: {
     vegetarian: {
@@ -1583,6 +1819,12 @@ const REGIONAL_QUICK_MEALS: Record<FoodRegion, Record<DietKey, DietMealMap>> = {
       dinner: ["Hearty chicken vegetable soup + crusty bread", "Pan-seared white fish + quinoa & green beans"],
       snack: ["Greek yogurt with honey & berries", "Apple slices with peanut butter"],
     },
+    dairy_free: {
+      breakfast: ["Berry chia overnight oats in unsweetened almond milk", "Whole-grain sourdough toast with mashed avocado & hemp seeds"],
+      lunch: ["Roasted veggie & classic hummus whole-grain wrap", "Lentil & spinach vegetable soup with whole-grain bread"],
+      dinner: ["Minestrone vegetable bean soup + warm roll", "Loaded baked sweet potato with black beans & guacamole"],
+      snack: ["Apple slices with peanut or almond butter", "Carrot & bell pepper sticks with classic hummus"],
+    },
   },
 };
 
@@ -1596,12 +1838,29 @@ export function resolveRegionKey(foodRegion?: string): FoodRegion {
 function resolveDietKey(foodPreference: string): DietKey {
   if (foodPreference === "non_vegetarian") return "non_vegetarian";
   if (foodPreference === "eggs_only") return "eggs_only";
+  if (foodPreference === "dairy_free") return "dairy_free";
   return "vegetarian";
 }
 
 /** Generates practical mom-friendly cooking shortcuts, 3-step quick recipe & family notes. */
-export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance {
+export function getMealGuidance(
+  mealName: string,
+  slot: MealSlot,
+  foodPreference?: string
+): MealGuidance {
   const lower = mealName.toLowerCase();
+  const isDairyFree =
+    foodPreference === "dairy_free" ||
+    lower.includes("almond milk") ||
+    lower.includes("coconut milk") ||
+    lower.includes("coconut yogurt") ||
+    lower.includes("oat milk") ||
+    lower.includes("olive oil") ||
+    lower.includes("soya") ||
+    lower.includes("tofu") ||
+    lower.includes("zero curd");
+  const fatLabel = isDairyFree ? "olive/coconut oil" : "ghee/oil";
+  const sideLabel = isDairyFree ? "mint chutney or sprouts" : "curd or chutney";
 
   if (slot === "snack") {
     return {
@@ -1609,25 +1868,41 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
       highlight: "Steady Afternoon Energy",
       prepTip: "Keep pre-portioned in small containers or jars on the kitchen counter for one-handed snacking.",
       familyNote: "Easy to share directly with toddlers or older kids as an after-school bite.",
-      ingredients: ["1 serving portion of your selected snack", "Optional pinch of spices/herbs or fruit", "1 tall glass of water or warm herbal tea alongside"],
+      ingredients: [
+        "1 serving portion of your selected snack",
+        "Optional pinch of spices/herbs or fruit",
+        isDairyFree
+          ? "1 tall glass of water, tender coconut water, or herbal tea alongside"
+          : "1 tall glass of water or warm herbal tea alongside",
+      ],
       steps: [
         "Portion directly into a small bowl rather than eating out of the big packet.",
-        "Pair with water or buttermilk so afternoon cravings drop gently.",
+        isDairyFree
+          ? "Pair with water or herbal tea so afternoon cravings drop gently."
+          : "Pair with water or buttermilk so afternoon cravings drop gently.",
         "Take 3 unhurried bites sitting down before heading back to tasks.",
       ],
     };
   }
 
-  if (lower.includes("oats") || lower.includes("muesli") || lower.includes("yogurt bowl") || lower.includes("smoothie") || lower.includes("pancake") || lower.includes("avocado")) {
+  if (lower.includes("oats") || lower.includes("muesli") || lower.includes("yogurt") || lower.includes("smoothie") || lower.includes("pancake") || lower.includes("avocado") || lower.includes("ragi malt")) {
     return {
       prepTime: "5–7 min",
       highlight: "High Fiber & Zero-Stress Prep",
       prepTip: "Prep jars in 2 minutes the night before so breakfast is grab-and-eat during morning chaos.",
       familyNote: "Kids love warm oats, pancakes, or avocado toast strips sliced into finger food.",
-      ingredients: ["1/2 cup rolled oats / muesli or 2 slices whole-grain toast", "1/2 cup yogurt, milk, or mashed avocado", "1 chopped fruit + 1 tbsp seeds or nut butter"],
+      ingredients: [
+        "1/2 cup rolled oats / muesli or 2 slices whole-grain toast",
+        isDairyFree
+          ? "1/2 cup unsweetened almond/coconut milk or mashed avocado"
+          : "1/2 cup yogurt, milk, or mashed avocado",
+        "1 chopped fruit + 1 tbsp seeds or nut butter",
+      ],
       steps: [
         "Combine base in a bowl (or toast bread until crisp and spread mashed avocado cleanly).",
-        "Top with berries, sliced banana, or seeds/poached egg for sustained energy.",
+        isDairyFree
+          ? "Top with berries, sliced banana, seeds, or chia for sustained energy."
+          : "Top with berries, sliced banana, or seeds/poached egg for sustained energy.",
         "Keep spices mild and serve warm or chilled straight from the jar.",
       ],
     };
@@ -1639,11 +1914,15 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
       highlight: "South Indian Gut-Friendly",
       prepTip: "Keep fresh idli/dosa batter and pre-cooked toor dal in the fridge for 5-minute weeknight assembly.",
       familyNote: "Soft fermented batter and coconut stews digest gently and are effortless toddler favorites.",
-      ingredients: ["1 cup fermented batter or 1/2 cup moong/toor dal + rice", "1 cup diced veggies (carrot, beans, drumstick) or coconut", "1 tsp ghee/coconut oil + mustard seeds & curry leaves"],
+      ingredients: [
+        "1 cup fermented batter or 1/2 cup moong/toor dal + rice",
+        "1 cup diced veggies (carrot, beans, drumstick) or coconut",
+        `1 tsp ${fatLabel} + mustard seeds & curry leaves`,
+      ],
       steps: [
-        "Steam idlis or pour crisp dosas/appam on a warm tawa (or temper mustard/curry leaves in 1 tsp oil).",
+        `Steam idlis or pour crisp dosas/appam on a warm tawa (or temper mustard/curry leaves in 1 tsp ${fatLabel}).`,
         "Simmer dal/veggies with rasam/sambar powder for 6–8 minutes until fragrant.",
-        "Serve warm with mild coconut chutney or fresh curd.",
+        `Serve warm with mild coconut chutney${isDairyFree ? " or sambar" : " or fresh curd"}.`,
       ],
     };
   }
@@ -1653,12 +1932,20 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
       prepTime: "10–15 min",
       highlight: "Balanced One-Bowl / Sheet-Pan",
       prepTip: "Batch-cook quinoa/brown rice or roast veggies once so bowls assemble in 5 minutes.",
-      familyNote: "Deconstruct bowl components (warm rice, beans/chicken, cheese, veggies) so picky kids eat happily.",
-      ingredients: ["150g protein (salmon, chicken, tofu, beans, or chickpeas)", "1 cup cooked quinoa, brown rice, or whole-wheat pasta", "1 cup mixed greens/veggies + 1 tbsp olive oil & lemon"],
+      familyNote: "Deconstruct bowl components (warm rice, beans/protein, veggies) so picky kids eat happily.",
+      ingredients: [
+        isDairyFree
+          ? "150g protein (baked tofu, soya, chickpeas, or black beans)"
+          : "150g protein (salmon, chicken, tofu, beans, or chickpeas)",
+        "1 cup cooked quinoa, brown rice, or whole-wheat pasta",
+        "1 cup mixed greens/veggies + 1 tbsp olive oil & lemon",
+      ],
       steps: [
         "Warm protein/beans or boil whole-wheat pasta cleanly in one pot or sheet pan (~10 mins).",
         "Toss with tender greens, roasted/steamed veggies, olive oil, garlic, and herbs.",
-        "Finish with a squeeze of fresh lemon or yogurt dressing for bright flavor.",
+        isDairyFree
+          ? "Finish with a squeeze of fresh lemon or hummus/tahini dressing for bright flavor."
+          : "Finish with a squeeze of fresh lemon or yogurt dressing for bright flavor.",
       ],
     };
   }
@@ -1668,11 +1955,17 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
       prepTime: "8–10 min",
       highlight: "High Protein Recovery",
       prepTip: "Chop onions/tomatoes once for 2–3 days in an airtight box to cut morning prep in half.",
-      familyNote: "Take out mild scrambled egg for little ones before adding green chilies or pepper.",
-      ingredients: ["2 eggs", "Finely chopped onion, tomato & coriander/spinach", "1 tsp ghee/oil + side of 1–2 rotis, rice, or toast"],
+      familyNote: "Take out mild scrambled egg/tofu for little ones before adding green chilies or pepper.",
+      ingredients: [
+        lower.includes("tofu") ? "150g crumbled herb tofu" : "2 eggs",
+        "Finely chopped onion, tomato & coriander/spinach",
+        `1 tsp ${fatLabel} + side of 1–2 rotis, rice, or toast`,
+      ],
       steps: [
-        "Warm 1 tsp ghee/oil on medium-low heat and sauté veggies for 2 minutes.",
-        "Whisk/fold in eggs softly until just set (keeps them tender and juicy).",
+        `Warm 1 tsp ${fatLabel} on medium-low heat and sauté veggies for 2 minutes.`,
+        lower.includes("tofu")
+          ? "Crumble tofu in softly with turmeric and spices until tender and warm."
+          : "Whisk/fold in eggs softly until just set (keeps them tender and juicy).",
         "Serve hot alongside warm rotis, brown rice, or whole-grain toast.",
       ],
     };
@@ -1683,12 +1976,20 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
       prepTime: "15 min (pressure cooker)",
       highlight: "Gut-Friendly & Nourishing",
       prepTip: "Boil extra dal/legumes in one batch and refrigerate half for an effortless next-day meal.",
-      familyNote: "Naturally toddler-safe before final tadka — just mash softly with a drop of ghee.",
-      ingredients: ["1/2 cup soaked dal / chickpeas / rajma", "Pinch of turmeric, jeera & grated ginger", "Steamed rice or 2 rotis + sliced cucumber raita"],
+      familyNote: `Naturally toddler-safe before final tadka — just mash softly with a drop of ${isDairyFree ? "olive oil" : "ghee"}.`,
+      ingredients: [
+        "1/2 cup soaked dal / chickpeas / rajma",
+        "Pinch of turmeric, jeera & grated ginger",
+        isDairyFree
+          ? "Steamed rice or 2 rotis + crisp cucumber salad"
+          : "Steamed rice or 2 rotis + sliced cucumber raita",
+      ],
       steps: [
         "Pressure cook washed dal/legumes with turmeric and water until creamy (3–4 whistles).",
-        "Finish with a quick 1-minute jeera-garlic tadka in 1 tsp ghee.",
-        "Pair half your plate with crisp cucumber/salad or curd for cool digestion.",
+        `Finish with a quick 1-minute jeera-garlic tadka in 1 tsp ${fatLabel}.`,
+        isDairyFree
+          ? "Pair half your plate with crisp cucumber/kachumber salad for cool digestion."
+          : "Pair half your plate with crisp cucumber/salad or curd for cool digestion.",
       ],
     };
   }
@@ -1697,9 +1998,13 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
     return {
       prepTime: "15–20 min",
       highlight: "Lean Protein & Iron",
-      prepTip: "Marinate protein in lemon, curd & basic spices in the morning so cooking takes 10 minutes.",
+      prepTip: "Marinate protein in lemon & basic spices in the morning so cooking takes 10 minutes.",
       familyNote: "Use tender bite-sized strips and mild spices so the whole table eats the same meal.",
-      ingredients: ["150g lean chicken breast or fish fillet", "2 tbsp curd/lemon, ginger-garlic & turmeric", "1 cup steamed greens, salad, or 1–2 rotis / rice"],
+      ingredients: [
+        "150g lean chicken breast or fish fillet",
+        "2 tbsp lemon, ginger-garlic & turmeric",
+        "1 cup steamed greens, salad, or 1–2 rotis / rice",
+      ],
       steps: [
         "Rub protein quickly with lemon, turmeric, salt, and ginger-garlic paste.",
         "Pan-sear or simmer gently with minimal oil for 8–10 mins until tender throughout.",
@@ -1708,17 +2013,21 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
     };
   }
 
-  if (lower.includes("paneer") || lower.includes("tofu") || lower.includes("pulao") || lower.includes("chilla") || lower.includes("poha") || lower.includes("upma") || lower.includes("thepla") || lower.includes("paratha")) {
+  if (lower.includes("paneer") || lower.includes("tofu") || lower.includes("soya") || lower.includes("pulao") || lower.includes("chilla") || lower.includes("poha") || lower.includes("upma") || lower.includes("thepla") || lower.includes("paratha")) {
     return {
       prepTime: "10–15 min",
       highlight: "Balanced Sustained Energy",
       prepTip: "Toss frozen peas or grated carrot right into the pan to sneak in extra veggies quickly.",
-      familyNote: "Universal family favorite — serve mild with curd or simple green chutney.",
-      ingredients: ["Main base (paneer/tofu/poha/suji/atta)", "Handful of diced carrots, peas & onions", "1 tsp jeera + fresh coriander"],
+      familyNote: `Universal family favorite — serve mild with ${sideLabel}.`,
+      ingredients: [
+        `Main base (${isDairyFree ? "tofu/soya/dal/poha/suji/atta" : "paneer/tofu/soya/poha/suji/atta"})`,
+        "Handful of diced carrots, peas & onions",
+        "1 tsp jeera + fresh coriander",
+      ],
       steps: [
-        "Temper jeera & veggies lightly in 1 tsp ghee/oil for 3 minutes until bright.",
+        `Temper jeera & veggies lightly in 1 tsp ${fatLabel} for 3 minutes until bright.`,
         "Fold in protein/grain base and cook covered for 5 minutes cleanly.",
-        "Garnish with fresh lemon/coriander and enjoy warm with curd or chutney.",
+        `Garnish with fresh lemon/coriander and enjoy warm with ${sideLabel}.`,
       ],
     };
   }
@@ -1727,12 +2036,18 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
     return {
       prepTime: "5–8 min",
       highlight: "10-Min Busy Night Rescue",
-      prepTip: "Keep plain curd or boiled eggs chilled in the fridge for true zero-stress assembly.",
+      prepTip: "Keep cooked grains or hummus prepped in the fridge for true zero-stress assembly.",
       familyNote: "Mild, cooling, and soothing — kids finish every bite without extra spice.",
-      ingredients: ["1 cup cooked rice / 2 slices bread or wrap", "1/2 cup curd or protein filling + grated cucumber/carrot", "1 tsp ghee or olive oil with pinch seasoning"],
+      ingredients: [
+        "1 cup cooked rice / 2 slices bread or wrap",
+        isDairyFree
+          ? "2 tbsp hummus or mashed avocado + grated cucumber/carrot"
+          : "1/2 cup curd or protein filling + grated cucumber/carrot",
+        `1 tsp ${fatLabel} with pinch seasoning`,
+      ],
       steps: [
-        "Fold protein or curd gently with diced veggies and mild salt.",
-        "Warm briefly in a pan (or skip stove completely for cool curd rice / wrap).",
+        "Fold protein or filling gently with diced veggies and mild salt.",
+        "Warm briefly in a pan (or skip stove completely for a quick toast or wrap).",
         "Serve immediately for a balanced meal in under 8 minutes.",
       ],
     };
@@ -1743,7 +2058,11 @@ export function getMealGuidance(mealName: string, slot: MealSlot): MealGuidance 
     highlight: "Wholesome Home Fuel",
     prepTip: "Keep prep ultra-simple with pre-washed greens and minimal spices.",
     familyNote: "Easy to portion for both busy parents and kids without making two separate meals.",
-    ingredients: ["Whole food primary ingredient + seasonal vegetables", "Simple kitchen spices (turmeric, cumin, salt)", "1 tsp ghee/olive oil + yogurt/curd or side salad"],
+    ingredients: [
+      "Whole food primary ingredient + seasonal vegetables",
+      "Simple kitchen spices (turmeric, cumin, salt)",
+      isDairyFree ? "1 tsp olive oil + side salad" : "1 tsp ghee/olive oil + yogurt/curd or side salad",
+    ],
     steps: [
       "Prep washed veggies and aromatics in one quick pan.",
       "Cook gently over medium heat until tender without heavy oil.",
@@ -1847,54 +2166,93 @@ export function scaleQuantityText(text: string, multiplier: number): string {
   );
 }
 
-/** Builds a clean grouped weekly grocery list matching regional pantry & 7-day meal slice. */
+/** Builds a clean grouped weekly grocery list matching regional pantry, 7-day active meals (with swaps), diet & household portion size. */
 export function getWeeklyGroceryList(
   meals: MealDay[],
   foodPreference: string,
-  foodRegion?: string
+  foodRegion?: string,
+  portionMultiplier: 1 | 2 | 4 = 1
 ): GroceryCategory[] {
   const region = resolveRegionKey(foodRegion);
-  const joined = meals.map((m) => `${m.breakfast} ${m.lunch} ${m.dinner} ${m.snack}`).join(" ").toLowerCase();
-  const hasEggs =
-    foodPreference === "eggs_only" ||
-    foodPreference === "non_vegetarian" ||
-    /\beggs?\b/.test(joined);
+  const diet = resolveDietKey(foodPreference);
+  const isDairyFree = diet === "dairy_free";
+  const allowEggs = diet === "eggs_only" || diet === "non_vegetarian";
+  const allowMeatFish = diet === "non_vegetarian";
+
+  const joined = meals
+    .map((m) => `${m.breakfast} ${m.lunch} ${m.dinner} ${m.snack}`)
+    .join(" ")
+    .toLowerCase();
+
+  const eggLabel =
+    portionMultiplier === 1
+      ? "6–8 Eggs"
+      : portionMultiplier === 2
+      ? "1 Dozen (12–14) Eggs"
+      : "2 Dozen (24–28) Eggs";
+  const grams = (base: number) => {
+    const val = base * portionMultiplier;
+    return val >= 1000 ? `${(val / 1000).toFixed(val % 1000 === 0 ? 0 : 1)}kg` : `${val}g`;
+  };
+  const countQty = (base: number, unit: string, plural?: string) => {
+    const total = base * portionMultiplier;
+    return `${total} ${total === 1 ? unit : plural || `${unit}s`}`;
+  };
 
   if (region === "western_global") {
     const produce: string[] = [
-      "Baby Spinach & Mixed Salad Greens",
+      `${countQty(1, "Bag", "Bags")} Baby Spinach & Mixed Salad Greens`,
       "Cherry Tomatoes, Cucumber & Bell Peppers",
-      "Avocados & Fresh Lemons",
-      "Fresh Fruit (Apples, Bananas, Mixed Berries)",
+      `${countQty(2, "Avocado", "Avocados")} & Fresh Lemons`,
+      `${countQty(1, "Pack", "Packs")} Fresh Berries, Apples & Bananas`,
       "Garlic, Onions & Fresh Herbs (Basil/Cilantro)",
     ];
-    if (joined.includes("sweet potato")) produce.push("Sweet Potatoes");
-    if (joined.includes("broccoli")) produce.push("Broccoli Florets");
+    if (joined.includes("sweet potato")) produce.push(`${countQty(2, "Sweet Potato", "Sweet Potatoes")}`);
+    if (joined.includes("broccoli")) produce.push(`${countQty(1, "Head", "Heads")} Broccoli Florets`);
 
     const pantry: string[] = [
-      "Rolled Oats & Chia Seeds",
-      "Whole-Grain / Sourdough Bread & Wraps",
-      "Quinoa, Brown Rice & Whole-Wheat Pasta",
-      "Canned Chickpeas & Black / White Beans",
+      `${grams(250)} Rolled Oats & Chia Seeds`,
+      `${countQty(1, "Loaf", "Loaves")} Whole-Grain / Sourdough Bread & Wraps`,
+      `${grams(250)} Quinoa, Brown Rice & Whole-Wheat Pasta`,
+      `${countQty(2, "Can", "Cans")} Chickpeas & Black / White Beans`,
       "Extra-Virgin Olive Oil, Peanut/Almond Butter & Walnuts",
     ];
-    if (joined.includes("hummus")) pantry.push("Classic Hummus & Pita Bread");
-    if (joined.includes("soup") || joined.includes("minestrone")) pantry.push("Low-Sodium Vegetable/Chicken Broth & Crushed Tomatoes");
-
-    const proteins: string[] = ["Plain Greek Yogurt & Cottage Cheese / Feta"];
-    if (joined.includes("tofu")) proteins.push("Firm Baked/Plain Tofu");
-    if (hasEggs) {
-      proteins.push("1–2 Dozen Eggs");
+    if (joined.includes("hummus")) pantry.push(`${countQty(1, "Tub", "Tubs")} Classic Hummus & Pita Bread`);
+    if (joined.includes("soup") || joined.includes("minestrone")) {
+      pantry.push(
+        allowMeatFish
+          ? "Low-Sodium Chicken/Vegetable Broth & Crushed Tomatoes"
+          : "Low-Sodium Vegetable Broth & Crushed Tomatoes"
+      );
     }
-    if (foodPreference === "non_vegetarian") {
-      if (joined.includes("chicken") || joined.includes("turkey")) proteins.push("Lean Chicken Breast / Sliced Turkey");
-      if (joined.includes("salmon") || joined.includes("tuna") || joined.includes("fish")) proteins.push("Salmon / White Fish Fillets or Canned Tuna");
+
+    const proteins: string[] = [];
+    if (isDairyFree) {
+      proteins.push(`${countQty(1, "Carton", "Cartons")} Unsweetened Almond / Oat Milk`);
+      if (joined.includes("coconut yogurt") || joined.includes("parfait")) {
+        proteins.push(`${countQty(1, "Tub", "Tubs")} Unsweetened Coconut Yogurt`);
+      }
+      proteins.push(`${grams(200)} Firm Baked/Plain Tofu & Roasted Chickpeas`);
+    } else {
+      proteins.push(`${grams(250)} Plain Greek Yogurt & Cottage Cheese / Feta`);
+      if (joined.includes("tofu")) proteins.push(`${grams(200)} Firm Baked/Plain Tofu`);
+    }
+    if (allowEggs && /\beggs?|omelette|frittata|french toast|scrambled\b/.test(joined)) {
+      proteins.push(eggLabel);
+    }
+    if (allowMeatFish) {
+      if (joined.includes("chicken") || joined.includes("turkey")) {
+        proteins.push(`${grams(300)} Lean Chicken Breast / Sliced Turkey`);
+      }
+      if (joined.includes("salmon") || joined.includes("tuna") || joined.includes("fish")) {
+        proteins.push(`${grams(250)} Salmon / White Fish Fillets or Canned Tuna`);
+      }
     }
 
     return [
       { category: "Fresh Produce & Fruit", items: produce },
       { category: "Pantry, Grains & Healthy Snacks", items: pantry },
-      { category: "Proteins & Dairy", items: proteins },
+      { category: "Proteins & Alternatives", items: proteins },
     ];
   }
 
@@ -1904,72 +2262,116 @@ export function getWeeklyGroceryList(
       "Ginger, Garlic, Green Chilies & Curry Leaves",
       "Mixed Vegetables (Beans, Carrots, Drumstick, Beetroot)",
       "Fresh Coconut & Coriander Leaves",
-      "Ripe Bananas, Pomegranate & Lemons",
+      `${countQty(3, "Banana", "Bananas")}, Pomegranate & Lemons`,
     ];
 
     const pantry: string[] = [
-      "Fresh Idli / Dosa Batter & Rava (Suji)",
-      "Sona Masoori / Brown Rice & Idli Rice",
-      "Toor Dal, Yellow Moong Dal & Roasted Chana",
+      `${grams(500)} Fresh Idli / Dosa Batter & Rava (Suji)`,
+      `${grams(500)} Sona Masoori / Brown Rice & Idli Rice`,
+      `${grams(250)} Toor Dal, Yellow Moong Dal & Roasted Chana`,
       "Sambar Powder, Rasam Powder, Mustard Seeds & Hing",
-      "Ghee / Coconut Oil, Peanuts & Almonds",
+      isDairyFree ? "Cold-Pressed Coconut Oil, Peanuts & Almonds" : "Ghee / Coconut Oil, Peanuts & Almonds",
     ];
-    if (joined.includes("ragi")) pantry.push("Ragi (Finger Millet) Flour");
+    if (joined.includes("ragi")) pantry.push(`${grams(250)} Ragi (Finger Millet) Flour`);
     if (joined.includes("idiyappam") || joined.includes("appam")) pantry.push("Rice Flour / Appam Mix");
+    if (joined.includes("sundal")) pantry.push(`${grams(200)} Dried Kabuli Chana (for Sundal)`);
 
-    const proteins: string[] = ["Fresh Curd (for curd rice & neer mor)"];
-    if (hasEggs) {
-      proteins.push("1–2 Dozen Eggs");
+    const proteins: string[] = [];
+    if (isDairyFree) {
+      proteins.push(`${countQty(2, "Tender Coconut", "Tender Coconuts")} / Unsweetened Coconut Milk`);
+      if (joined.includes("soya")) proteins.push(`${grams(150)} Soya Chunks`);
+      if (joined.includes("tofu")) proteins.push(`${grams(200)} Firm Tofu`);
+    } else {
+      proteins.push(`${grams(300)} Fresh Curd (for curd rice & neer mor)`);
     }
-    if (foodPreference === "non_vegetarian") {
-      if (joined.includes("chicken")) proteins.push("Chicken Curry Cut");
-      if (joined.includes("fish")) proteins.push("Fresh Fish Fillets / Steaks");
+    if (allowEggs && /\beggs?|omelette\b/.test(joined)) {
+      proteins.push(eggLabel);
+    }
+    if (allowMeatFish) {
+      if (joined.includes("chicken")) proteins.push(`${grams(300)} Chicken Curry Cut`);
+      if (joined.includes("fish")) proteins.push(`${grams(250)} Fresh Fish Fillets / Steaks`);
     }
 
     return [
       { category: "Fresh Produce & Fruit", items: produce },
       { category: "Pantry, Grains & Healthy Snacks", items: pantry },
-      { category: "Proteins & Dairy", items: proteins },
+      { category: isDairyFree ? "Plant Proteins & Pantry Milk" : "Proteins & Dairy", items: proteins },
     ];
   }
 
   // north_indian & indian_balanced
-  const produce: string[] = ["Onions & Tomatoes", "Ginger, Garlic & Green Chilies", "Seasonal Sabzi / Mixed Vegetables", "Cucumber & Carrots (for quick salads/sticks)", "Fresh Fruit (Bananas, Apples, Berries)"];
-  if (joined.includes("palak")) produce.push("Fresh Spinach (Palak)");
-  if (joined.includes("methi")) produce.push("Fresh Methi (Fenugreek) Leaves");
-  if (joined.includes("baingan")) produce.push("Eggplant (Baingan) for Bharta");
-  if (joined.includes("lemon") || joined.includes("chaat") || joined.includes("sprouts")) produce.push("Fresh Lemons & Mint/Coriander");
+  const produce: string[] = [
+    "Onions & Tomatoes",
+    "Ginger, Garlic & Green Chilies",
+    "Seasonal Sabzi / Mixed Vegetables",
+    "Cucumber & Carrots (for quick salads/sticks)",
+    "Fresh Fruit (Bananas, Apples, Berries)",
+  ];
+  if (joined.includes("palak")) produce.push(`${countQty(1, "Bunch", "Bunches")} Fresh Spinach (Palak)`);
+  if (joined.includes("methi")) produce.push(`${countQty(1, "Bunch", "Bunches")} Fresh Methi (Fenugreek) Leaves`);
+  if (joined.includes("baingan")) produce.push(`${countQty(1, "Large Eggplant", "Large Eggplants")} (Baingan)`);
+  if (joined.includes("lemon") || joined.includes("chaat") || joined.includes("sprouts")) {
+    produce.push("Fresh Lemons & Mint/Coriander");
+  }
 
   const pantry: string[] = [
-    "Whole Wheat Atta (for Rotis / Paratha)",
-    "Brown or Steamed Rice",
-    "Yellow Moong & Toor Dal",
-    "Ghee / Olive Oil & Everyday Spices",
+    `${grams(500)} Whole Wheat Atta (for Rotis / Paratha)`,
+    `${grams(500)} Brown or Steamed Rice`,
+    `${grams(300)} Yellow Moong & Toor Dal`,
+    isDairyFree ? "Olive / Mustard Oil & Everyday Spices" : "Ghee / Olive Oil & Everyday Spices",
     "Almonds, Walnuts & Roasted Makhana / Chana",
   ];
-  if (joined.includes("oats") || joined.includes("muesli")) pantry.push("Rolled Oats / Muesli & Honey");
-  if (joined.includes("poha")) pantry.push("Flattened Rice (Poha) & Peanuts");
-  if (joined.includes("upma") || joined.includes("idli") || joined.includes("dosa")) pantry.push("Suji (Rava) or Idli/Dosa Batter");
-  if (joined.includes("rajma") || joined.includes("chole") || joined.includes("sprouts")) pantry.push("Rajma / Chickpeas (Chole) / Whole Moong");
-  if (joined.includes("toast") || joined.includes("sandwich") || joined.includes("bread")) pantry.push("Whole Wheat Bread & Peanut Butter");
-  if (joined.includes("besan")) pantry.push("Besan (Gram Flour)");
-  if (joined.includes("daliya")) pantry.push("Daliya (Broken Wheat)");
-
-  const proteins: string[] = ["Fresh Curd / Plain Yogurt (for raita & chaas)"];
-  if (joined.includes("paneer")) proteins.push("Fresh Paneer");
-  if (joined.includes("tofu")) proteins.push("Firm Tofu");
-  if (hasEggs) {
-    proteins.push("1–2 Dozen Eggs");
+  if (joined.includes("oats") || joined.includes("muesli")) pantry.push(`${grams(250)} Rolled Oats / Muesli & Honey`);
+  if (joined.includes("poha")) pantry.push(`${grams(200)} Flattened Rice (Poha) & Peanuts`);
+  if (joined.includes("upma") || joined.includes("idli") || joined.includes("dosa")) {
+    pantry.push(`${grams(250)} Suji (Rava) or Idli/Dosa Batter`);
   }
-  if (foodPreference === "non_vegetarian") {
-    if (joined.includes("chicken")) proteins.push("Lean Chicken Breast / Curry Cut");
-    if (joined.includes("fish")) proteins.push("Fresh Fish Fillets");
+  if (joined.includes("rajma") || joined.includes("chole") || joined.includes("chana") || joined.includes("sprouts")) {
+    pantry.push(`${grams(250)} Rajma / Chickpeas (Chole) / Whole Moong`);
+  }
+  if (joined.includes("toast") || joined.includes("sandwich") || joined.includes("bread")) {
+    pantry.push(`${countQty(1, "Loaf", "Loaves")} Whole Wheat Bread & Peanut Butter`);
+  }
+  if (joined.includes("besan")) pantry.push(`${grams(200)} Besan (Gram Flour)`);
+  if (joined.includes("daliya")) pantry.push(`${grams(200)} Daliya (Broken Wheat)`);
+
+  const proteins: string[] = [];
+  if (isDairyFree) {
+    proteins.push(`${countQty(1, "Carton", "Cartons")} Unsweetened Almond / Coconut Milk`);
+    if (joined.includes("soya")) proteins.push(`${grams(150)} Soya Granules / Chunks (for Bhurji)`);
+    if (joined.includes("tofu")) proteins.push(`${grams(200)} Firm Tofu`);
+    if (!joined.includes("soya") && !joined.includes("tofu")) {
+      proteins.push(`${grams(200)} Sprouted Moong & Chickpeas`);
+    }
+  } else {
+    if (
+      joined.includes("curd") ||
+      joined.includes("raita") ||
+      joined.includes("chaas") ||
+      joined.includes("buttermilk") ||
+      joined.includes("kadhi") ||
+      joined.includes("muesli")
+    ) {
+      proteins.push(`${grams(300)} Fresh Curd / Plain Yogurt (for raita & chaas)`);
+    } else {
+      proteins.push(`${grams(200)} Fresh Curd / Plain Yogurt`);
+    }
+    if (joined.includes("paneer")) proteins.push(`${grams(200)} Fresh Paneer`);
+    if (joined.includes("tofu")) proteins.push(`${grams(200)} Firm Tofu`);
+    if (joined.includes("soya")) proteins.push(`${grams(150)} Soya Granules / Chunks`);
+  }
+  if (allowEggs && /\beggs?|omelette|scrambled\b/.test(joined)) {
+    proteins.push(eggLabel);
+  }
+  if (allowMeatFish) {
+    if (joined.includes("chicken")) proteins.push(`${grams(300)} Lean Chicken Breast / Curry Cut`);
+    if (joined.includes("fish")) proteins.push(`${grams(250)} Fresh Fish Fillets`);
   }
 
   return [
     { category: "Fresh Produce & Fruit", items: produce },
     { category: "Pantry, Grains & Healthy Snacks", items: pantry },
-    { category: "Proteins & Dairy", items: proteins },
+    { category: isDairyFree ? "Plant Proteins & Dairy Alternatives" : "Proteins & Dairy", items: proteins },
   ];
 }
 
@@ -2044,21 +2446,23 @@ function getDayOfWeek(dayNumber: number): string {
 // =========================================================
 export function generatePlan(answers: QuizAnswers): Plan {
   const issues = Array.isArray(answers.healthIssues) ? answers.healthIssues : ["none"];
-  // Determine if we need gentle postpartum / recovery mode
-  const isGentle =
-    answers.hasBabyUnder1 ||
-    answers.deliveryType === "c_section" ||
-    issues.some((i) => i !== "none");
-
+  // Determine if we need gentle postpartum / recovery mode (auto-triggers on C-Section <12 wks, Diastasis, or Pelvic Heaviness)
+  const isGentle = isRecoveryGentleActive({ ...answers, healthIssues: issues });
   const doctorReminder = isGentle;
 
   // Build the "avoid" list based on pain, C-section, diastasis recti, and pelvic floor
-  const avoidExercises = getSafeAvoidList(issues, answers.deliveryType);
+  const avoidExercises = getSafeAvoidList(
+    issues,
+    answers.deliveryType,
+    answers.postpartumTimeframe
+  );
 
-  // Pick the exercise pool
+  // Pick the exercise pool (honoring Phase 2 light equipment safely while filtering risky moves)
   let exercisePool = isGentle ? GENTLE_EXERCISES : REGULAR_BODYWEIGHT;
-  if (!isGentle && answers.exerciseLocation === "home_light_equipment") {
-    exercisePool = [...REGULAR_BODYWEIGHT, ...EQUIPMENT_EXERCISES];
+  if (answers.exerciseLocation === "home_light_equipment") {
+    exercisePool = isGentle
+      ? [...GENTLE_EXERCISES, ...EQUIPMENT_EXERCISES.filter((e) => !avoidExercises.includes(e.name))]
+      : [...REGULAR_BODYWEIGHT, ...EQUIPMENT_EXERCISES];
   }
 
   // Determine exercise count per day based on duration
@@ -2066,8 +2470,20 @@ export function generatePlan(answers: QuizAnswers): Plan {
   if (answers.exerciseMinutes === 10) exerciseCount = 2;
   if (answers.exerciseMinutes === 30) exerciseCount = 4;
 
-  // Determine rest day preference (defaults to Sunday)
+  // Determine rest day preference & schedule mode (daily 6x/wk vs maintenance 3x/wk)
   const preferredRestDay = answers.restDay || "Sunday";
+  const isMaintenance = answers.scheduleMode === "maintenance_3x";
+  const programMode: "daily" | "phase_2" | "maintenance_3x" =
+    answers.scheduleMode === "maintenance_3x"
+      ? "maintenance_3x"
+      : answers.scheduleMode === "phase_2"
+      ? "phase_2"
+      : "daily";
+  const maintenanceActiveDays = new Set(["Monday", "Wednesday", "Friday"]);
+  if (maintenanceActiveDays.has(preferredRestDay)) {
+    maintenanceActiveDays.delete(preferredRestDay);
+    maintenanceActiveDays.add("Saturday");
+  }
 
   // Generate 28 days of workouts across 4 themed weeks
   const workouts: WorkoutDay[] = [];
@@ -2075,8 +2491,15 @@ export function generatePlan(answers: QuizAnswers): Plan {
     const dayIndexZero = day - 1;
     const week = Math.floor(dayIndexZero / 7) + 1;
     const dayOfWeek = getDayOfWeek(day);
-    const isRestDay = dayOfWeek === preferredRestDay;
-    const weekTheme = WEEK_THEMES[week - 1];
+    const isRestDay = isMaintenance
+      ? !maintenanceActiveDays.has(dayOfWeek)
+      : dayOfWeek === preferredRestDay;
+    const weekTheme =
+      answers.scheduleMode === "phase_2"
+        ? `Phase 2 • ${WEEK_THEMES[week - 1]}`
+        : isMaintenance
+        ? `Maintenance 3×/Wk • Week ${week}`
+        : WEEK_THEMES[week - 1];
     const focusTitle = isRestDay
       ? "Rest & Mindful Recovery"
       : dayIndexZero % 7 === 6
@@ -2118,6 +2541,7 @@ export function generatePlan(answers: QuizAnswers): Plan {
     meals,
     isGentle,
     doctorReminder,
+    programMode,
     motivationalMessages: MOTIVATIONAL_MESSAGES,
   };
 }

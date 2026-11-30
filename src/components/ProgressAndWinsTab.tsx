@@ -1,11 +1,11 @@
 "use client";
 // =============================================================
-// PROGRESS & WINS TAB — Non-scale victories, current & best
-// streaks, 28-day consistency map, exportable summary, and
-// gentle optional weight trend chart.
+// PROGRESS & WINS TAB — Non-scale victories, Weekly Body Check-In,
+// branded Week 1 vs Current summary card (PNG download + WhatsApp copy),
+// 28-day Plan consistency grid (Day 1..Day 28), and optional weight chart.
 // =============================================================
 import { useState, useMemo } from "react";
-import { MoodWinEntry } from "@/context/AuthContext";
+import { MoodWinEntry, WeeklyBodyCheckIn } from "@/context/AuthContext";
 import {
   Award,
   Sparkles,
@@ -17,17 +17,24 @@ import {
   Flame,
   Copy,
   Check,
+  Download,
+  Activity,
 } from "lucide-react";
 
 interface ProgressAndWinsTabProps {
   today: string;
+  currentPlanDay?: number;
+  planDaysCompleted?: Record<string, boolean>;
+  displayName?: string;
   workoutsCompleted: Record<string, boolean>;
   waterIntake: Record<string, number>;
   waterGoal?: number;
   weightLog: Record<string, number>;
   moodWins: Record<string, MoodWinEntry>;
+  weeklyCheckIns?: Record<string, WeeklyBodyCheckIn>;
   onSaveMoodWin: (mood: string, note: string) => Promise<void>;
   onSaveWeight: (weight: number) => Promise<void>;
+  onSaveWeeklyCheckIn?: (checkIn: WeeklyBodyCheckIn) => Promise<void>;
 }
 
 const MOOD_OPTIONS = [
@@ -53,15 +60,41 @@ function formatLocalYMD(ymd: string): string {
   return local.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
 export default function ProgressAndWinsTab({
   today,
+  currentPlanDay = 1,
+  planDaysCompleted = {},
+  displayName = "Mama",
   workoutsCompleted,
   waterIntake,
   waterGoal = 8,
   weightLog,
   moodWins,
+  weeklyCheckIns = {},
   onSaveMoodWin,
   onSaveWeight,
+  onSaveWeeklyCheckIn,
 }: ProgressAndWinsTabProps) {
   const todayWin = moodWins[today];
   const [selectedMood, setSelectedMood] = useState<string>(todayWin?.mood || "");
@@ -69,11 +102,25 @@ export default function ProgressAndWinsTab({
   const [savedMoodMsg, setSavedMoodMsg] = useState<boolean>(false);
   const [weightInput, setWeightInput] = useState<string>("");
   const [copiedSummary, setCopiedSummary] = useState<boolean>(false);
+  const [showShareCard, setShowShareCard] = useState<boolean>(false);
+  const [savedWeeklyNotice, setSavedWeeklyNotice] = useState<boolean>(false);
 
-  const totalWorkoutsDone = useMemo(
-    () => Object.values(workoutsCompleted).filter(Boolean).length,
-    [workoutsCompleted]
+  const currentWeek = Math.min(4, Math.max(1, Math.ceil(currentPlanDay / 7)));
+  const activeWeekCheckIn = weeklyCheckIns[`week_${currentWeek}`];
+
+  const [stiffnessScore, setStiffnessScore] = useState<number>(
+    activeWeekCheckIn?.stiffness || 3
   );
+  const [energyScore, setEnergyScore] = useState<number>(
+    activeWeekCheckIn?.energy || 3
+  );
+  const [moodScore, setMoodScore] = useState<number>(activeWeekCheckIn?.mood || 3);
+
+  const totalWorkoutsDone = useMemo(() => {
+    const byPlan = Object.values(planDaysCompleted).filter(Boolean).length;
+    const byDates = Object.values(workoutsCompleted).filter(Boolean).length;
+    return Math.max(byPlan, byDates);
+  }, [planDaysCompleted, workoutsCompleted]);
 
   const hydratedDays = useMemo(
     () =>
@@ -90,7 +137,6 @@ export default function ProgressAndWinsTab({
         .map(([k]) => k)
     );
 
-    // Current streak
     let cur = 0;
     const probe = new Date();
     if (!doneSet.has(toYMD(probe))) {
@@ -101,7 +147,6 @@ export default function ProgressAndWinsTab({
       probe.setDate(probe.getDate() - 1);
     }
 
-    // Best streak across sorted dates
     const sorted = Array.from(doneSet).sort();
     let best = 0;
     let run = 0;
@@ -121,23 +166,81 @@ export default function ProgressAndWinsTab({
     return { currentStreak: cur, bestStreak: best };
   }, [workoutsCompleted]);
 
-  // Last 28 days timeline ending today
-  const last28Days = useMemo(() => {
-    const items = [];
-    const base = new Date();
-    for (let i = 27; i >= 0; i--) {
-      const d = new Date(base);
-      d.setDate(base.getDate() - i);
-      const ymd = toYMD(d);
-      items.push({
-        ymd,
-        label: d.getDate(),
-        done: !!workoutsCompleted[ymd],
-        isToday: ymd === today,
-      });
-    }
-    return items;
-  }, [workoutsCompleted, today]);
+  // Day 1..Day 28 Plan Consistency Tiles (aligning directly with "Day X of 28" header)
+  const plan28Tiles = useMemo(() => {
+    const hasExplicitPlanKeys = Object.keys(planDaysCompleted).length > 0;
+    const completedDateCount = Object.values(workoutsCompleted).filter(Boolean).length;
+    return Array.from({ length: 28 }, (_, idx) => {
+      const dayNumber = idx + 1;
+      const done = hasExplicitPlanKeys
+        ? Boolean(planDaysCompleted[`day_${dayNumber}`])
+        : dayNumber <= completedDateCount;
+      return {
+        dayNumber,
+        done,
+        isCurrentDay: dayNumber === currentPlanDay,
+      };
+    });
+  }, [planDaysCompleted, workoutsCompleted, currentPlanDay]);
+
+  // Week 1 vs Current Comparison Metrics
+  const comparisonStats = useMemo(() => {
+    const sortedDates = Object.entries(workoutsCompleted)
+      .filter(([, v]) => Boolean(v))
+      .map(([k]) => k)
+      .sort();
+
+    const week1PlanCount = Array.from({ length: 7 }, (_, i) =>
+      Boolean(planDaysCompleted[`day_${i + 1}`])
+    ).filter(Boolean).length;
+    const week1Sessions =
+      week1PlanCount > 0 ? week1PlanCount : Math.min(7, sortedDates.length);
+
+    const sortedWater = Object.entries(waterIntake)
+      .filter(([, g]) => g >= Math.max(6, waterGoal - 2))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const week1Hydrated = Math.min(7, sortedWater.length);
+
+    const totalNonScaleWins = Object.keys(moodWins).length;
+    const week1Wins = Math.min(7, totalNonScaleWins);
+
+    const week1CheckIn =
+      weeklyCheckIns.week_1 ||
+      Object.values(weeklyCheckIns).sort((a, b) => a.week - b.week)[0];
+    const latestCheckIn =
+      Object.values(weeklyCheckIns).sort((a, b) => b.week - a.week)[0] ||
+      week1CheckIn;
+
+    const stiffnessTrend =
+      week1CheckIn && latestCheckIn
+        ? `${week1CheckIn.stiffness}/5 → ${latestCheckIn.stiffness}/5`
+        : "Not logged yet";
+    const energyTrend =
+      week1CheckIn && latestCheckIn
+        ? `${week1CheckIn.energy}/5 → ${latestCheckIn.energy}/5`
+        : "Not logged yet";
+
+    return {
+      week1Sessions,
+      currentSessions: totalWorkoutsDone,
+      week1Hydrated,
+      currentHydrated: hydratedDays,
+      week1Wins,
+      currentWins: totalNonScaleWins,
+      stiffnessTrend,
+      energyTrend,
+      latestMoodScore: latestCheckIn ? `${latestCheckIn.mood}/5` : "—",
+    };
+  }, [
+    workoutsCompleted,
+    planDaysCompleted,
+    waterIntake,
+    waterGoal,
+    moodWins,
+    weeklyCheckIns,
+    totalWorkoutsDone,
+    hydratedDays,
+  ]);
 
   // Weight entries sorted chronologically for trend sparkline
   const sortedWeights = useMemo(() => {
@@ -163,13 +266,42 @@ export default function ProgressAndWinsTab({
     setWeightInput("");
   };
 
+  const handleQuickBodyRate = async (
+    field: "stiffness" | "energy" | "mood",
+    value: number
+  ) => {
+    const nextStiffness = field === "stiffness" ? value : stiffnessScore;
+    const nextEnergy = field === "energy" ? value : energyScore;
+    const nextMood = field === "mood" ? value : moodScore;
+
+    if (field === "stiffness") setStiffnessScore(value);
+    if (field === "energy") setEnergyScore(value);
+    if (field === "mood") setMoodScore(value);
+
+    if (onSaveWeeklyCheckIn) {
+      await onSaveWeeklyCheckIn({
+        week: currentWeek,
+        stiffness: nextStiffness,
+        energy: nextEnergy,
+        mood: nextMood,
+        updatedAt: today,
+      });
+      setSavedWeeklyNotice(true);
+      setTimeout(() => setSavedWeeklyNotice(false), 2000);
+    }
+  };
+
   const handleCopySummary = async () => {
     const lines = [
-      `Fit Mom 20 Progress Snapshot (${formatLocalYMD(today)})`,
-      `• Total Sessions Completed: ${totalWorkoutsDone}`,
-      `• Current Active Streak: ${currentStreak} day(s) • Best: ${bestStreak} day(s)`,
-      `• Mindful Check-Ins: ${Object.keys(moodWins).length}`,
-      `• Great Hydration Days: ${hydratedDays}`,
+      `🌸 Fit Mom 20 Progress Wins — ${displayName} (${formatLocalYMD(today)})`,
+      `• Plan Progress: Day ${currentPlanDay} of 28 (Active Streak: ${currentStreak}d)`,
+      `• Sessions Shown Up: Week 1 (${comparisonStats.week1Sessions}) → Current (${comparisonStats.currentSessions})`,
+      `• Hydrated Days: Week 1 (${comparisonStats.week1Hydrated}) → Current (${comparisonStats.currentHydrated})`,
+      `• Non-Scale Wins Logged: ${comparisonStats.currentWins}`,
+      `• Stiffness Comfort Trend: ${comparisonStats.stiffnessTrend}`,
+      `• Daily Energy Trend: ${comparisonStats.energyTrend}`,
+      "",
+      "— Zero guilt, every day counts • fit-mom-28-aj.vercel.app",
     ];
     try {
       await navigator.clipboard.writeText(lines.join("\n"));
@@ -178,6 +310,110 @@ export default function ProgressAndWinsTab({
     } catch {
       // Ignore if clipboard disabled
     }
+  };
+
+  const handleDownloadShareCard = () => {
+    if (typeof document === "undefined") return;
+    const canvas = document.createElement("canvas");
+    canvas.width = 960;
+    canvas.height = 1080;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    // Warm cream background
+    ctx.fillStyle = "#FFF8F3";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Top soft peach/blush banner
+    const grad = ctx.createLinearGradient(0, 0, 960, 280);
+    grad.addColorStop(0, "#FFD9C7");
+    grad.addColorStop(1, "#F7C6D0");
+    ctx.fillStyle = grad;
+    drawRoundedRect(ctx, 48, 48, 864, 210, 36);
+    ctx.fill();
+
+    ctx.fillStyle = "#4A2C40";
+    ctx.font = "bold 24px Georgia, serif";
+    ctx.fillText("FIT MOM 20 • MY PROGRESS & WINS", 90, 112);
+
+    ctx.font = "bold 46px Georgia, serif";
+    ctx.fillText(`${displayName}'s Consistency Snapshot`, 90, 174);
+
+    ctx.font = "600 22px sans-serif";
+    ctx.fillStyle = "rgba(74, 44, 64, 0.78)";
+    ctx.fillText(
+      `Day ${currentPlanDay} of 28 • ${formatLocalYMD(today)} • Streak: ${currentStreak}d (Best: ${bestStreak}d)`,
+      90,
+      222
+    );
+
+    // Week 1 vs Current comparison rows
+    const rows = [
+      {
+        title: "Sessions Shown Up",
+        w1: `${comparisonStats.week1Sessions} sessions`,
+        cur: `${comparisonStats.currentSessions} total`,
+      },
+      {
+        title: "Hydrated Days",
+        w1: `${comparisonStats.week1Hydrated} days`,
+        cur: `${comparisonStats.currentHydrated} total`,
+      },
+      {
+        title: "Non-Scale Wins",
+        w1: `${comparisonStats.week1Wins} notes`,
+        cur: `${comparisonStats.currentWins} logged`,
+      },
+      {
+        title: "Back/Neck Ease & Energy",
+        w1: "Week 1 Baseline",
+        cur: `Ease ${comparisonStats.stiffnessTrend} | Energy ${comparisonStats.energyTrend}`,
+      },
+    ];
+
+    rows.forEach((row, idx) => {
+      const y = 300 + idx * 158;
+      ctx.fillStyle = "#FFFFFF";
+      drawRoundedRect(ctx, 48, y, 864, 134, 28);
+      ctx.fill();
+      ctx.strokeStyle = "#F3D7C8";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = "#4A2C40";
+      ctx.font = "bold 28px Georgia, serif";
+      ctx.fillText(row.title, 84, y + 50);
+
+      ctx.fillStyle = "rgba(74, 44, 64, 0.65)";
+      ctx.font = "600 22px sans-serif";
+      ctx.fillText(`Week 1: ${row.w1}`, 84, y + 96);
+
+      ctx.fillStyle = "#4A2C40";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(`Current: ${row.cur}`, 440, y + 96);
+    });
+
+    // Footer affirmation
+    ctx.fillStyle = "#4A2C40";
+    drawRoundedRect(ctx, 48, 950, 864, 82, 24);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFF8F3";
+    ctx.font = "600 24px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      "Every 5 minutes counts — no streak guilt. Built with Fit Mom 20 🌸",
+      480,
+      1000
+    );
+
+    const url = canvas.toDataURL("image/png");
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "fit-mom-20-wins-card.png";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -216,7 +452,79 @@ export default function ProgressAndWinsTab({
         </div>
       </div>
 
-      {/* ───────── NON-SCALE WINS CHECK-IN ───────── */}
+      {/* ───────── WEEKLY BODY CHECK-IN (1-TAP FEEL-BETTER TRACKER) ───────── */}
+      <div className="card-soft space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="font-heading font-bold text-xl text-plum flex items-center gap-2">
+              <Activity className="w-5 h-5 text-plum" /> Weekly Body Check-In (Week {currentWeek})
+            </h2>
+            <p className="text-xs text-plum/65 mt-0.5">
+              1-tap check-in to track how your body feels over the weeks (1 = Tough, 5 = Feeling Great).
+            </p>
+          </div>
+          {savedWeeklyNotice && (
+            <span className="text-[11px] font-bold bg-sage-100 text-sage-800 px-3 py-1 rounded-full">
+              Saved Week {currentWeek} ✓
+            </span>
+          )}
+        </div>
+
+        <div className="grid sm:grid-cols-3 gap-3 text-xs">
+          {[
+            {
+              key: "stiffness" as const,
+              title: "Back / Neck Stiffness",
+              low: "Very Stiff",
+              high: "Loose & Free",
+              val: stiffnessScore,
+            },
+            {
+              key: "energy" as const,
+              title: "Daily Energy",
+              low: "Drained",
+              high: "Steady",
+              val: energyScore,
+            },
+            {
+              key: "mood" as const,
+              title: "Mood",
+              low: "Overwhelmed",
+              high: "Calm",
+              val: moodScore,
+            },
+          ].map((metric) => (
+            <div
+              key={metric.key}
+              className="bg-cream-50 border border-peach-200 rounded-2xl p-3.5 space-y-2.5"
+            >
+              <span className="font-bold text-plum block">{metric.title}</span>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[1, 2, 3, 4, 5].map((num) => (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => handleQuickBodyRate(metric.key, num)}
+                    className={`py-2 rounded-xl font-bold text-xs border transition-all ${
+                      metric.val === num
+                        ? "bg-plum text-white border-plum shadow-xs"
+                        : "bg-white text-plum/75 border-peach-200 hover:border-plum/40"
+                    }`}
+                  >
+                    {num}
+                  </button>
+                ))}
+              </div>
+              <div className="flex justify-between text-[10px] text-plum/55 font-medium">
+                <span>1 • {metric.low}</span>
+                <span>5 • {metric.high}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ───────── NON-SCALE WINS CHECK-IN + BRANDED SHARE CARD ───────── */}
       <div className="card-soft space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -227,22 +535,99 @@ export default function ProgressAndWinsTab({
               True progress shows up in energy, mood, posture, and patience — not just numbers.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleCopySummary}
-            className="btn-secondary py-1.5 px-3 text-xs"
-          >
-            {copiedSummary ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-sage-600" /> Copied!
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" /> Share / Export Wins
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowShareCard(!showShareCard)}
+              className="btn-secondary py-1.5 px-3 text-xs"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              {showShareCard ? "Hide Share Card" : "Share / Export Wins"}
+            </button>
+          </div>
         </div>
+
+        {/* Shareable Week 1 vs Current Summary Card */}
+        {showShareCard && (
+          <div className="bg-gradient-to-br from-cream-50 via-peach-50/70 to-blush-50/70 border-2 border-peach-200 rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-plum/60 block">
+                  Fit Mom 20 Progress Card
+                </span>
+                <h3 className="font-heading font-bold text-lg text-plum">
+                  {displayName} • Week 1 vs. Current (Day {currentPlanDay} of 28)
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold bg-white border border-peach-200 text-plum px-2.5 py-1 rounded-full">
+                {formatLocalYMD(today)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="bg-white rounded-xl p-3 border border-peach-100">
+                <span className="text-[10px] font-bold uppercase text-plum/55 block">
+                  Sessions Shown Up
+                </span>
+                <span className="font-bold text-plum block mt-1">
+                  W1: {comparisonStats.week1Sessions} → Now: {comparisonStats.currentSessions}
+                </span>
+              </div>
+              <div className="bg-white rounded-xl p-3 border border-peach-100">
+                <span className="text-[10px] font-bold uppercase text-plum/55 block">
+                  Hydration Days
+                </span>
+                <span className="font-bold text-plum block mt-1">
+                  W1: {comparisonStats.week1Hydrated} → Now: {comparisonStats.currentHydrated}
+                </span>
+              </div>
+              <div className="bg-white rounded-xl p-3 border border-peach-100">
+                <span className="text-[10px] font-bold uppercase text-plum/55 block">
+                  Non-Scale Wins
+                </span>
+                <span className="font-bold text-plum block mt-1">
+                  W1: {comparisonStats.week1Wins} → Now: {comparisonStats.currentWins}
+                </span>
+              </div>
+              <div className="bg-white rounded-xl p-3 border border-peach-100">
+                <span className="text-[10px] font-bold uppercase text-plum/55 block">
+                  Stiffness / Energy
+                </span>
+                <span className="font-bold text-plum block mt-1">
+                  {comparisonStats.stiffnessTrend}
+                </span>
+                <span className="text-[10px] text-plum/65 block">
+                  Energy: {comparisonStats.energyTrend}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={handleDownloadShareCard}
+                className="btn-primary py-2 px-4 text-xs"
+              >
+                <Download className="w-3.5 h-3.5" /> Download Summary Card (.png)
+              </button>
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="btn-secondary py-2 px-4 text-xs"
+              >
+                {copiedSummary ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-sage-600" /> Copied for WhatsApp!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" /> Copy for WhatsApp
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleMoodSubmit} className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -271,12 +656,12 @@ export default function ProgressAndWinsTab({
               value={noteInput}
               onChange={(e) => setNoteInput(e.target.value)}
               placeholder="Optional quick win (e.g. Carried baby up stairs with zero back ache!)"
-              className="flex-1 bg-cream-50 border-2 border-peach-200 rounded-xl px-4 py-2.5 text-xs focus:border-plum focus:outline-none"
+              className="flex-1 min-w-0 bg-cream-50 border-2 border-peach-200 rounded-xl px-4 py-2.5 text-xs focus:border-plum focus:outline-none"
             />
             <button
               type="submit"
               disabled={!selectedMood}
-              className="btn-primary py-2.5 px-5 text-xs disabled:opacity-40"
+              className="btn-primary py-2.5 px-5 text-xs shrink-0 whitespace-nowrap disabled:opacity-40"
             >
               {savedMoodMsg ? "Saved Win! ✨" : "Save Today's Win"}
             </button>
@@ -311,7 +696,7 @@ export default function ProgressAndWinsTab({
 
       {/* ───────── 28-DAY CONSISTENCY HEATMAP ───────── */}
       <div className="card-soft space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-heading font-bold text-lg text-plum flex items-center gap-2">
               <Calendar className="w-4 h-4 text-sage-600" /> Last 28 Days Consistency
@@ -320,22 +705,26 @@ export default function ProgressAndWinsTab({
               Zero guilt for missed days — every green tile celebrates showing up.
             </p>
           </div>
+          <span className="text-[11px] font-bold bg-peach-100 text-plum px-3 py-1 rounded-full border border-peach-200">
+            Day {currentPlanDay} of 28 • {formatLocalYMD(today)}
+          </span>
         </div>
 
-        <div className="grid grid-cols-7 gap-2">
-          {last28Days.map((day) => (
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+          {plan28Tiles.map((tile) => (
             <div
-              key={day.ymd}
-              title={`${formatLocalYMD(day.ymd)}: ${day.done ? "Completed" : "Rest/Skipped"}`}
-              className={`h-10 rounded-xl flex items-center justify-center text-xs font-bold transition-all ${
-                day.done
+              key={tile.dayNumber}
+              title={`Day ${tile.dayNumber} of 28: ${tile.done ? "Completed" : tile.isCurrentDay ? "Today" : "Upcoming / Rest"}`}
+              className={`h-11 rounded-xl px-1 flex items-center justify-center gap-1 text-[11px] font-bold transition-all ${
+                tile.done
                   ? "bg-sage-400 text-white shadow-xs"
-                  : day.isToday
+                  : tile.isCurrentDay
                   ? "bg-peach-100 border-2 border-plum text-plum"
-                  : "bg-cream-50 border border-peach-100 text-plum/35"
+                  : "bg-cream-50 border border-peach-100 text-plum/60"
               }`}
             >
-              {day.done ? <CheckCircle2 className="w-4 h-4" /> : day.label}
+              {tile.done && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+              <span className="whitespace-nowrap">Day {tile.dayNumber}</span>
             </div>
           ))}
         </div>
@@ -352,19 +741,19 @@ export default function ProgressAndWinsTab({
           </p>
         </div>
 
-        <form onSubmit={handleWeightSubmit} className="flex gap-2">
+        <form onSubmit={handleWeightSubmit} className="flex w-full items-center gap-2">
           <input
             type="number"
             step="0.1"
             value={weightInput}
             onChange={(e) => setWeightInput(e.target.value)}
             placeholder="e.g. 62.5 kg"
-            className="flex-1 bg-cream-50 border-2 border-peach-200 rounded-xl px-4 py-2.5 text-sm focus:border-plum focus:outline-none"
+            className="flex-1 min-w-0 bg-cream-50 border-2 border-peach-200 rounded-xl px-4 py-2.5 text-sm focus:border-plum focus:outline-none"
           />
           <button
             type="submit"
             disabled={!weightInput}
-            className="btn-primary py-2.5 px-5 text-sm disabled:opacity-40"
+            className="btn-primary py-2.5 px-5 text-sm whitespace-nowrap shrink-0 disabled:opacity-40"
           >
             Log kg
           </button>

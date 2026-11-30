@@ -1,82 +1,84 @@
 "use client";
 // =============================================================
-// EXERCISE DEMO DISPLAY — Renders:
-// 1. Uploaded MP4 clip (`public/videos/<slug>.mp4`) if present
-// 2. Embedded verified YouTube form tutorial
-// 3. Minimal rest/breathing notice for recovery steps
+// EXERCISE DEMO DISPLAY — 100% Native Media + Pacer Fallback
+// 1. Plays local/CDN looping clip (`/assets/exercises/<slug>.mp4`)
+//    with `<video autoPlay loop muted playsInline poster={...}>`
+// 2. If clip is missing/unavailable OR exercise is breath/pelvic-floor
+//    focused, renders the Interactive Breathing / Kegel Pacer.
 // =============================================================
-import { useMemo } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { getExerciseMedia } from "@/lib/exerciseMedia";
-import { ExternalLink, Video, Wind } from "lucide-react";
+import BreathingPacer from "@/components/BreathingPacer";
 
 interface ExerciseDemoDisplayProps {
   exerciseName: string;
   isPlaying?: boolean;
   compact?: boolean;
+  posterUrl?: string;
+  secondsLeft?: number;
+  totalSeconds?: number;
+  breathingCue?: string;
 }
 
 export default function ExerciseDemoDisplay({
   exerciseName,
   isPlaying = true,
   compact = false,
+  posterUrl,
+  secondsLeft,
+  totalSeconds,
+  breathingCue,
 }: ExerciseDemoDisplayProps) {
-  const media = useMemo(() => getExerciseMedia(exerciseName), [exerciseName]);
+  const media = useMemo(
+    () => getExerciseMedia(exerciseName, posterUrl),
+    [exerciseName, posterUrl]
+  );
+  const [videoFailed, setVideoFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Priority 1: Uploaded local/CDN MP4 video clip
-  if (media.mp4Url) {
+  useEffect(() => {
+    setVideoFailed(false);
+  }, [media.slug, media.mp4Url]);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (isPlaying) {
+      vid.play().catch(() => {});
+    } else {
+      vid.pause();
+    }
+  }, [isPlaying, media.mp4Url]);
+
+  // Priority 1: Native looping MP4/WebM demo clip (for movement steps when available)
+  if (!media.isBreathOrPelvic && media.mp4Url && !videoFailed) {
     return (
-      <div className="rounded-2xl overflow-hidden border border-peach-200 bg-cream-50">
+      <div className="rounded-2xl overflow-hidden border border-peach-200 bg-cream-50 shadow-xs">
         <video
+          ref={videoRef}
+          key={media.mp4Url}
           src={media.mp4Url}
+          poster={media.posterUrl || undefined}
           autoPlay={isPlaying}
           loop
           muted
           playsInline
-          controls
+          onError={() => setVideoFailed(true)}
           className={`w-full object-cover ${compact ? "max-h-48" : "max-h-64"}`}
         />
       </div>
     );
   }
 
-  // Priority 2: Verified embeddable YouTube form tutorial
-  if (media.youtubeEmbedUrl) {
-    return (
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-plum/75">
-            <Video className="w-3.5 h-3.5 text-plum" /> Video Form Demonstration
-          </span>
-          <a
-            href={media.youtubeWatchUrl || media.youtubeSearchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-plum/65 hover:text-plum transition-colors"
-          >
-            Open on YouTube <ExternalLink className="w-3 h-3" />
-          </a>
-        </div>
-
-        <div className="rounded-2xl overflow-hidden border border-peach-200 bg-black aspect-video shadow-xs">
-          <iframe
-            key={media.youtubeEmbedUrl}
-            src={media.youtubeEmbedUrl}
-            title={`${exerciseName} form tutorial`}
-            className="w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-      </div>
-    );
-  }
-
-  // Fallback for breathing/water recovery pauses between sets
+  // Fallback: Interactive Kegel (5s hold / 5s relax) or 4-6 Breathing Pacer (zero blank boxes)
   return (
-    <div className="bg-sage-50/70 border border-sage-200 rounded-2xl p-4 text-center text-xs text-plum/80 flex flex-col items-center gap-1.5">
-      <Wind className="w-5 h-5 text-sage-600" />
-      <p className="font-semibold text-plum">Recovery Break</p>
-      <p>Relax your shoulders, sip water gently, and take steady slow breaths.</p>
-    </div>
+    <BreathingPacer
+      mode={media.isKegel ? "kegel" : "breath"}
+      controlledActive={isPlaying}
+      controlledSecondsLeft={secondsLeft}
+      totalSeconds={totalSeconds}
+      cueOverride={media.isBreathOrPelvic ? undefined : breathingCue}
+      compact={compact}
+    />
   );
 }

@@ -25,7 +25,7 @@ import {
 
 export default function LandingPage() {
   return (
-    <main className="min-h-screen bg-cream text-plum selection:bg-blush-200">
+    <main className="min-h-screen bg-cream text-plum pb-24 selection:bg-blush-200">
       {/* ───────── HEADER BRAND ───────── */}
       <header className="px-6 py-6 max-w-6xl mx-auto flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -62,7 +62,7 @@ export default function LandingPage() {
             </h1>
 
             <p className="text-lg sm:text-xl text-plum/80 max-w-xl mx-auto lg:mx-0 leading-relaxed font-normal">
-              No gym. No equipment. No streak guilt. Postpartum &amp; back-safe YouTube-guided movement, <strong>5-Min &amp; Baby-Awake rescue modes</strong>, plus <strong>regional family meal plans</strong> for busy moms.
+              No gym. No equipment. No streak guilt. Postpartum &amp; back-safe guided movement, <strong>5-Min &amp; Baby-Awake rescue modes</strong>, plus <strong>regional family meal plans</strong> for busy moms.
             </p>
 
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4">
@@ -365,8 +365,8 @@ export default function LandingPage() {
           {[
             {
               icon: Wind,
-              title: "YouTube-Guided Calm Player",
-              desc: "Step-by-step video demos for all 58 moves, pelvic-floor breathing pacer, optional Voice Coach, and soft baby-safe chimes.",
+              title: "Interactive Calm & Guided Player",
+              desc: "Step-by-step guided demos, Kegel & 4-6 pelvic-floor breathing pacer, optional Voice Coach, and soft baby-safe chimes.",
             },
             {
               icon: Baby,
@@ -577,7 +577,7 @@ export default function LandingPage() {
 
               <ul className="space-y-3 text-left text-sm text-plum/85 mb-8">
                 {[
-                  "Personalized 4-week plan with 58 YouTube-guided movement videos",
+                  "Personalized 4-week plan with guided movement & pacer routines",
                   "1-tap Energy Check-In: Baby-Awake, 2 AM Wrist Relief & 5-Min Rescue",
                   "North/South Indian, All-India & Global meals scaled 1×–4× for family",
                   "1-tap gentle swaps, 60-sec diastasis belly check & nursing water goal",
@@ -621,8 +621,8 @@ export default function LandingPage() {
         <div className="space-y-4">
           {[
             {
-              q: "Why pay ₹499/month when YouTube videos are free?",
-              a: "YouTube gives random clips without knowing whether you had a C-section, knee soreness, or 4 hours of sleep. Fit Mom 20 filters risky moves automatically, pairs 58 curated YouTube tutorials with safe breathing cues, switches in 1 tap to Baby-Awake or 5-Min Rescue when naps end early, and turns regional family meals into a WhatsApp grocery list.",
+              q: "Why pay ₹499/month when free workout videos are everywhere?",
+              a: "Random free clips don't know whether you had a C-section, knee soreness, or 4 hours of sleep. Fit Mom 20 filters risky moves automatically, pairs step-by-step guided timers and Kegel/breath pacers with safe form cues, switches in 1 tap to Baby-Awake or 5-Min Rescue when naps end early, and turns regional family meals into a scaled grocery list.",
             },
             {
               q: "I have a baby under 1 year old, C-section recovery, or diastasis/back pain. Is this safe?",

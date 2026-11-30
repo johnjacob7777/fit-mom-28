@@ -4,7 +4,32 @@
 // =============================================================
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
-import { Download, Printer, ArrowLeft, Lock, ArrowRight } from "lucide-react";
+import { Download, Printer, ArrowLeft, Lock, ArrowRight, Heart } from "lucide-react";
+
+export function HandbookBottomCta() {
+  const { userData, loading } = useAuth();
+
+  // Never show external sales/lead-magnet CTA inside the paid app experience
+  if (loading || userData?.isPaid) {
+    return null;
+  }
+
+  return (
+    <div className="bg-peach-50 border border-peach-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
+      <div className="space-y-1">
+        <p className="font-heading font-bold text-lg text-plum flex items-center gap-1.5">
+          <Heart className="w-4 h-4 text-blush-400 fill-blush-300" /> Ready for All 28 Days Guided Step-by-Step?
+        </p>
+        <p className="text-xs text-plum/75">
+          Unlock guided form demos, interactive Kegel &amp; breathing pacers, instant 5-Min Rescue buttons, regional meals, and interactive tracking inside Fit Mom 20.
+        </p>
+      </div>
+      <Link href="/onboarding" className="btn-primary py-2.5 px-5 text-xs shrink-0">
+        Personalize My 4-Week Plan <ArrowRight className="w-3.5 h-3.5" />
+      </Link>
+    </div>
+  );
+}
 
 export function HandbookCoverActions() {
   const { user, userData, loading } = useAuth();

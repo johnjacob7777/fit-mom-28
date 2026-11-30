@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import HandbookActions, { HandbookCoverActions } from "@/components/HandbookActions";
+import HandbookActions, { HandbookCoverActions, HandbookBottomCta } from "@/components/HandbookActions";
 import HandbookGate from "@/components/HandbookGate";
 import {
   BookOpen,
@@ -26,7 +26,7 @@ export default function HandbookPage() {
   const fridgeDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   return (
-    <main className="min-h-screen bg-cream text-plum pb-16 selection:bg-blush-200">
+    <main className="min-h-screen bg-cream text-plum pb-24 selection:bg-blush-200">
       <HandbookActions />
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-10">
@@ -419,19 +419,7 @@ export default function HandbookPage() {
               </table>
             </div>
 
-            <div className="bg-peach-50 border border-peach-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 no-print">
-              <div className="space-y-1">
-                <p className="font-heading font-bold text-lg text-plum flex items-center gap-1.5">
-                  <Heart className="w-4 h-4 text-blush-400 fill-blush-300" /> Ready for All 28 Days Guided Step-by-Step?
-                </p>
-                <p className="text-xs text-plum/75">
-                  Unlock 58 YouTube-guided form demos, instant 5-Min Rescue buttons, regional meals, and interactive tracking inside Fit Mom 20.
-                </p>
-              </div>
-              <Link href="/onboarding" className="btn-primary py-2.5 px-5 text-xs shrink-0">
-                Personalize My 4-Week Plan <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+            <HandbookBottomCta />
           </section>
         </HandbookGate>
       </div>

@@ -6,12 +6,14 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useAuth, MoodWinEntry } from "@/context/AuthContext";
+import { useAuth, MoodWinEntry, WeeklyBodyCheckIn } from "@/context/AuthContext";
 import {
   Plan,
   WorkoutDay,
   WEEK_THEMES,
   FoodRegion,
+  DietPreference,
+  PostpartumTimeframe,
   buildRegionalMeals,
   enrichExercise,
   getExpressRoutine,
@@ -20,6 +22,7 @@ import {
   getTwoAmRescueRoutine,
   getSafeAvoidList,
   getGentleSwap,
+  isCorePelvicRecovery,
 } from "@/lib/planGenerator";
 import GuidedWorkoutPlayer from "@/components/GuidedWorkoutPlayer";
 import ExerciseDemoDisplay from "@/components/ExerciseDemoDisplay";
@@ -97,6 +100,9 @@ export default function DashboardPage() {
   const [previewDayNumber, setPreviewDayNumber] = useState<number | null>(null);
   const [selectedRoadmapWeek, setSelectedRoadmapWeek] = useState<number>(1);
   const [shufflingPlan, setShufflingPlan] = useState<boolean>(false);
+  const [continuationModeBusy, setContinuationModeBusy] = useState<
+    "phase_2" | "maintenance_3x" | null
+  >(null);
 
   // Auth & Access Gate
   useEffect(() => {
@@ -171,17 +177,22 @@ export default function DashboardPage() {
   const isBreastfeeding = Boolean((userData?.quizAnswers as any)?.isBreastfeeding);
   const hasBabyUnder1 = Boolean((userData?.quizAnswers as any)?.hasBabyUnder1);
   const deliveryType = String((userData?.quizAnswers as any)?.deliveryType || "not_applicable");
+  const postpartumTimeframe = (userData?.quizAnswers as any)?.postpartumTimeframe as
+    | PostpartumTimeframe
+    | undefined;
   const waterGoal = userData?.progress?.waterGoal || (isBreastfeeding ? 11 : 8);
   const portionMultiplier: 1 | 2 | 4 = userData?.progress?.portionMultiplier || 1;
   const preferredWorkoutTime = userData?.progress?.preferredWorkoutTime || "07:30";
   const healthIssues: string[] = Array.isArray((userData?.quizAnswers as any)?.healthIssues)
     ? (userData?.quizAnswers as any).healthIssues
     : ["none"];
-  const needsCoreSafetyBanner =
-    hasBabyUnder1 ||
-    deliveryType === "c_section" ||
-    healthIssues.includes("diastasis_recti") ||
-    healthIssues.includes("pelvic_heaviness");
+  const isTailoredRecovery = isCorePelvicRecovery({
+    hasBabyUnder1,
+    deliveryType: deliveryType as "vaginal" | "c_section" | "not_applicable",
+    postpartumTimeframe,
+    healthIssues,
+  });
+  const needsCoreSafetyBanner = isTailoredRecovery;
 
   const daysSinceLastWorkout = useMemo(() => {
     const doneDates = Object.entries(userData?.progress?.workoutsCompleted || {})
@@ -197,14 +208,14 @@ export default function DashboardPage() {
     return Math.max(0, Math.round((t2 - t1) / (1000 * 60 * 60 * 24)));
   }, [userData, today]);
 
-  // Stored daily mode (energy check-in)
+  // Stored daily mode (energy check-in) — auto-activates Gentle Recovery Mode for active core/pelvic/C-section recovery
   const dailyMode: DailyMode =
     userData?.progress?.dailyMode?.[today] ||
-    (plan?.isGentle ? "gentle" : "standard");
+    (isTailoredRecovery || plan?.isGentle ? "gentle" : "standard");
 
-  const isGentleModeActive = dailyMode !== "standard";
+  const isGentleModeActive = dailyMode !== "standard" || isTailoredRecovery;
 
-  // Build effective workout for today (adapting to Energy Check-In & per-exercise Gentle Swaps!)
+  // Build effective workout for today (adapting to Energy Check-In, Recovery filters & per-exercise Gentle Swaps!)
   const baseWorkout: WorkoutDay | undefined = plan?.workouts?.[(activeDayNumber - 1) % 28];
 
   const effectiveWorkout: WorkoutDay | undefined = useMemo(() => {
@@ -225,6 +236,11 @@ export default function DashboardPage() {
 
     const dayKey = `day_${activeDayNumber}`;
     const swaps = userData?.progress?.swappedExercises?.[dayKey] || {};
+    const avoidNames = getSafeAvoidList(
+      healthIssues,
+      deliveryType,
+      postpartumTimeframe
+    );
 
     return {
       ...baseWorkout,
@@ -234,12 +250,25 @@ export default function DashboardPage() {
         WEEK_THEMES[Math.floor((activeDayNumber - 1) / 7) % 4],
       warmup: (baseWorkout.warmup || []).map(enrichExercise),
       exercises: (baseWorkout.exercises || []).map((ex, i) => {
-        const swapped = swaps[String(i)];
-        return enrichExercise(swapped || ex);
+        const chosen = swaps[String(i)] || ex;
+        const safeChosen =
+          isTailoredRecovery && avoidNames.includes(chosen.name)
+            ? getGentleSwap(chosen.name, avoidNames)
+            : chosen;
+        return enrichExercise(safeChosen);
       }),
       cooldown: (baseWorkout.cooldown || []).map(enrichExercise),
     };
-  }, [baseWorkout, dailyMode, activeDayNumber, userData]);
+  }, [
+    baseWorkout,
+    dailyMode,
+    activeDayNumber,
+    userData,
+    healthIssues,
+    deliveryType,
+    postpartumTimeframe,
+    isTailoredRecovery,
+  ]);
 
   const effectiveMinutes =
     dailyMode === "express"
@@ -291,6 +320,16 @@ export default function DashboardPage() {
     const nextMeals = buildRegionalMeals(foodPreference, nextRegion);
     await updateUserDocument({
       "quizAnswers.foodRegion": nextRegion,
+      "plan.meals": nextMeals,
+      "progress.swappedMeals": {},
+    });
+  };
+
+  const handleChangeFoodPreference = async (nextDiet: DietPreference) => {
+    if (!user) return;
+    const nextMeals = buildRegionalMeals(nextDiet, foodRegion);
+    await updateUserDocument({
+      "quizAnswers.foodPreference": nextDiet,
       "plan.meals": nextMeals,
       "progress.swappedMeals": {},
     });
@@ -403,6 +442,45 @@ export default function DashboardPage() {
     });
   };
 
+  const handleSaveWeeklyCheckIn = async (checkIn: WeeklyBodyCheckIn) => {
+    if (!user) return;
+    await updateUserDocument({
+      [`progress.weeklyCheckIns.week_${checkIn.week}`]: checkIn,
+    });
+  };
+
+  const handleActivateContinuation = async (mode: "phase_2" | "maintenance_3x") => {
+    if (!user || !userData?.quizAnswers) return;
+    setContinuationModeBusy(mode);
+    try {
+      const nextAnswers = {
+        ...userData.quizAnswers,
+        scheduleMode: mode,
+        ...(mode === "phase_2" ? { exerciseLocation: "home_light_equipment" } : {}),
+      };
+      const res = await fetch("/api/generate-plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quizAnswers: nextAnswers }),
+      });
+      const data = await res.json();
+      if (data.plan) {
+        await updateUserDocument({
+          quizAnswers: nextAnswers,
+          plan: data.plan,
+          "progress.planDaysCompleted": {},
+          "progress.swappedExercises": {},
+        });
+        setSelectedRoadmapWeek(1);
+        setPreviewDayNumber(null);
+      }
+    } catch (err) {
+      console.error("Failed to switch continuation mode:", err);
+    } finally {
+      setContinuationModeBusy(null);
+    }
+  };
+
   const handleShufflePlan = async () => {
     if (!user || !userData?.quizAnswers) return;
     setShufflingPlan(true);
@@ -458,7 +536,7 @@ export default function DashboardPage() {
   // Loading Skeletons
   if (loading || !plan || !effectiveWorkout) {
     return (
-      <main className="min-h-screen bg-cream py-10 px-4 sm:px-6">
+      <main className="min-h-screen bg-cream py-10 pb-24 px-4 sm:px-6">
         <div className="max-w-3xl mx-auto space-y-6 animate-pulse">
           <div className="h-10 bg-peach-200/50 rounded-2xl w-2/3" />
           <div className="h-6 bg-peach-200/40 rounded-xl w-1/3" />
@@ -476,7 +554,7 @@ export default function DashboardPage() {
   );
 
   return (
-    <main className="min-h-screen bg-cream text-plum pb-20 selection:bg-blush-200">
+    <main className="min-h-screen bg-cream text-plum pb-24 sm:pb-20 selection:bg-blush-200">
       {/* ───────── STICKY HEADER ───────── */}
       <header className="bg-white/85 backdrop-blur-md sticky top-0 z-30 border-b border-peach-200/70 px-4 sm:px-6 py-3.5">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
@@ -523,13 +601,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* ───────── TAB BAR ───────── */}
-        <div className="max-w-3xl mx-auto mt-3 grid grid-cols-4 gap-1.5 bg-cream-50 p-1 rounded-2xl border border-peach-200/80">
+        {/* ───────── DESKTOP / TABLET TOP TAB BAR ───────── */}
+        <div className="hidden sm:grid max-w-3xl mx-auto mt-3 grid-cols-4 gap-1.5 bg-cream-50 p-1 rounded-2xl border border-peach-200/80">
           {[
             { id: "today", label: "Today", icon: Flame },
-            { id: "roadmap", label: "4-Wk Plan", icon: LayoutList },
-            { id: "meals", label: "Meals & Shop", icon: ShoppingBasket },
-            { id: "progress", label: "My Wins", icon: Trophy },
+            { id: "roadmap", label: "Plan", icon: LayoutList },
+            { id: "meals", label: "Meals", icon: ShoppingBasket },
+            { id: "progress", label: "Wins", icon: Trophy },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -538,7 +616,7 @@ export default function DashboardPage() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id as DashboardTab)}
-                className={`py-2 px-2 rounded-xl text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                className={`py-2 px-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                   active
                     ? "bg-plum text-white shadow-xs"
                     : "text-plum/70 hover:text-plum hover:bg-peach-50"
@@ -704,7 +782,7 @@ export default function DashboardPage() {
                   How is your day &amp; energy right now?
                 </span>
                 <span className="text-[11px] text-plum/60">
-                  Instantly adapts today&apos;s YouTube-guided session
+                  Instantly adapts today&apos;s guided session
                 </span>
               </div>
 
@@ -836,7 +914,7 @@ export default function DashboardPage() {
             <div className="card-soft shadow-soft-md space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-peach-200">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="w-8 h-8 rounded-xl bg-peach-100 text-plum flex items-center justify-center">
                       <Flame className="w-4 h-4" />
                     </span>
@@ -845,6 +923,11 @@ export default function DashboardPage() {
                         ? "Rest & Recovery Day"
                         : effectiveWorkout.focusTitle || `Day ${activeDayNumber} Routine`}
                     </h2>
+                    {isTailoredRecovery && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-sage-100 text-sage-800 px-2.5 py-0.5 rounded-full border border-sage-200">
+                        <ShieldCheck className="w-3 h-3" /> Tailored for Your Recovery
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-plum/65 mt-1">
                     {effectiveWorkout.isRestDay
@@ -955,6 +1038,8 @@ export default function DashboardPage() {
                                 <div className="px-4 pb-3.5 pt-2 text-xs text-plum/80 border-t border-peach-100/80 space-y-2.5 bg-white/50">
                                   <ExerciseDemoDisplay
                                     exerciseName={ex.name}
+                                    posterUrl={ex.posterUrl}
+                                    breathingCue={ex.breathingCue}
                                     isPlaying
                                     compact
                                   />
@@ -1067,6 +1152,8 @@ export default function DashboardPage() {
                                 <div className="px-4 pb-4 pt-3 border-t border-peach-200/60 bg-white/60 space-y-3 text-xs">
                                   <ExerciseDemoDisplay
                                     exerciseName={ex.name}
+                                    posterUrl={ex.posterUrl}
+                                    breathingCue={ex.breathingCue}
                                     isPlaying
                                     compact
                                   />
@@ -1150,6 +1237,8 @@ export default function DashboardPage() {
                                 <div className="px-4 pb-3.5 pt-2 text-xs text-plum/80 border-t border-peach-100/80 space-y-2.5 bg-white/50">
                                   <ExerciseDemoDisplay
                                     exerciseName={ex.name}
+                                    posterUrl={ex.posterUrl}
+                                    breathingCue={ex.breathingCue}
                                     isPlaying
                                     compact
                                   />
@@ -1324,6 +1413,7 @@ export default function DashboardPage() {
             {/* ───────── DAILY REMINDER & PHONE HOME-SCREEN BLOCK ───────── */}
             <DailyReminderCard
               preferredTime={preferredWorkoutTime}
+              durationMinutes={quizMinutes}
               onSavePreferredTime={handleSavePreferredTime}
             />
           </div>
@@ -1414,8 +1504,13 @@ export default function DashboardPage() {
                             </span>
                           )}
                           <span className="text-xs font-bold text-plum">
-                            {wDay.focusTitle || (wDay.isRestDay ? "Rest Day" : "20-Min Routine")}
+                            {wDay.focusTitle || (wDay.isRestDay ? "Rest Day" : `${quizMinutes}-Min Routine`)}
                           </span>
+                          {!wDay.isRestDay && (
+                            <span className="text-[10px] font-semibold bg-peach-100 text-plum px-2 py-0.5 rounded-full border border-peach-200">
+                              {quizMinutes}-Min Routine
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-xs text-plum/70">
@@ -1440,6 +1535,59 @@ export default function DashboardPage() {
                 })}
               </div>
             </div>
+
+            {/* Post-Day 28 Continuation Card */}
+            <div className="card-soft border-2 border-peach-200 bg-gradient-to-br from-cream-50 via-white to-blush-50/60 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider bg-plum text-white px-2.5 py-0.5 rounded-full mb-1.5">
+                    <Sparkles className="w-3 h-3" /> What&apos;s Next (Day 29+)
+                  </span>
+                  <h3 className="font-heading font-bold text-xl text-plum">
+                    {planDaysCompleted.day_28 || Object.values(planDaysCompleted).filter(Boolean).length >= 28
+                      ? "Day 28 Complete! Pick Your Next Chapter 🌸"
+                      : "Your Post-Day 28 Continuation Paths"}
+                  </h3>
+                  <p className="text-xs text-plum/70 mt-0.5">
+                    Once you complete Day 28 (or whenever you feel ready for a fresh rhythm), continue seamlessly with one tap:
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={continuationModeBusy !== null}
+                  onClick={() => handleActivateContinuation("phase_2")}
+                  className="p-4 rounded-2xl border-2 border-peach-200 hover:border-plum bg-white text-left space-y-1.5 transition-all disabled:opacity-50"
+                >
+                  <span className="font-heading font-bold text-base text-plum block">
+                    {continuationModeBusy === "phase_2"
+                      ? "Building Phase 2..."
+                      : "Repeat with Light Equipment (Phase 2)"}
+                  </span>
+                  <span className="block text-xs text-plum/70 leading-relaxed">
+                    Unlocks gentle light dumbbells &amp; resistance-band variations across a fresh 28-day cycle while keeping your recovery filters active.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={continuationModeBusy !== null}
+                  onClick={() => handleActivateContinuation("maintenance_3x")}
+                  className="p-4 rounded-2xl border-2 border-peach-200 hover:border-plum bg-white text-left space-y-1.5 transition-all disabled:opacity-50"
+                >
+                  <span className="font-heading font-bold text-base text-plum block">
+                    {continuationModeBusy === "maintenance_3x"
+                      ? "Setting 3×/Week Flow..."
+                      : "Maintenance Mode (3x/Week)"}
+                  </span>
+                  <span className="block text-xs text-plum/70 leading-relaxed">
+                    Shifts to 3 sustainable anchor sessions per week (Mon/Wed/Fri) plus calming breath &amp; stretch days in between.
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -1462,6 +1610,7 @@ export default function DashboardPage() {
             onUpdateCustomGroceries={handleUpdateCustomGroceries}
             onChangePortionMultiplier={handleChangePortionMultiplier}
             onChangeFoodRegion={handleChangeFoodRegion}
+            onChangeFoodPreference={handleChangeFoodPreference}
           />
         )}
 
@@ -1471,16 +1620,52 @@ export default function DashboardPage() {
         {activeTab === "progress" && (
           <ProgressAndWinsTab
             today={today}
+            currentPlanDay={naturalPlanDay}
+            planDaysCompleted={planDaysCompleted}
+            displayName={displayName}
             workoutsCompleted={userData?.progress?.workoutsCompleted || {}}
             waterIntake={userData?.progress?.waterIntake || {}}
             waterGoal={waterGoal}
             weightLog={userData?.progress?.weightLog || {}}
             moodWins={userData?.progress?.moodWins || {}}
+            weeklyCheckIns={userData?.progress?.weeklyCheckIns || {}}
             onSaveMoodWin={handleSaveMoodWin}
             onSaveWeight={handleSaveWeight}
+            onSaveWeeklyCheckIn={handleSaveWeeklyCheckIn}
           />
         )}
       </div>
+
+      {/* ───────── MOBILE STICKY BOTTOM NAVIGATION BAR ───────── */}
+      <nav
+        aria-label="Mobile dashboard navigation"
+        className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-peach-200 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 shadow-soft no-print"
+      >
+        {[
+          { id: "today", label: "Today", icon: Flame },
+          { id: "roadmap", label: "Plan", icon: LayoutList },
+          { id: "meals", label: "Meals", icon: ShoppingBasket },
+          { id: "progress", label: "Wins", icon: Trophy },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as DashboardTab)}
+              className={`py-2 px-1 rounded-xl text-[11px] font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                active
+                  ? "bg-plum text-white shadow-xs"
+                  : "text-plum/70 hover:text-plum hover:bg-peach-50"
+              }`}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
     </main>
   );
 }

@@ -4,7 +4,7 @@
 // branded Week 1 vs Current summary card (PNG download + WhatsApp copy),
 // 28-day Plan consistency grid (Day 1..Day 28), and optional weight chart.
 // =============================================================
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { MoodWinEntry, WeeklyBodyCheckIn } from "@/context/AuthContext";
 import {
   Award,
@@ -115,6 +115,22 @@ export default function ProgressAndWinsTab({
     activeWeekCheckIn?.energy || 3
   );
   const [moodScore, setMoodScore] = useState<number>(activeWeekCheckIn?.mood || 3);
+
+  useEffect(() => {
+    setStiffnessScore(activeWeekCheckIn?.stiffness || 3);
+    setEnergyScore(activeWeekCheckIn?.energy || 3);
+    setMoodScore(activeWeekCheckIn?.mood || 3);
+  }, [
+    currentWeek,
+    activeWeekCheckIn?.stiffness,
+    activeWeekCheckIn?.energy,
+    activeWeekCheckIn?.mood,
+  ]);
+
+  useEffect(() => {
+    if (todayWin?.mood) setSelectedMood(todayWin.mood);
+    if (todayWin?.note !== undefined) setNoteInput(todayWin.note);
+  }, [todayWin?.mood, todayWin?.note]);
 
   const totalWorkoutsDone = useMemo(() => {
     const byPlan = Object.values(planDaysCompleted).filter(Boolean).length;

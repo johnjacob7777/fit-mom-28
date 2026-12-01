@@ -3,7 +3,7 @@
 // DAILY REMINDER & HOME SCREEN CARD — 1-Tap Google Calendar /
 // Apple .ics daily movement block + Home-Screen PWA tips.
 // =============================================================
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { CalendarPlus, Bell, Smartphone, Check, ChevronDown, ChevronUp } from "lucide-react";
 
 interface DailyReminderCardProps {
@@ -56,6 +56,10 @@ export default function DailyReminderCard({
   const [time, setTime] = useState<string>(preferredTime || "07:30");
   const [savedNotice, setSavedNotice] = useState<boolean>(false);
   const [showInstallHelp, setShowInstallHelp] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (preferredTime) setTime(preferredTime);
+  }, [preferredTime]);
 
   const handleTimeChange = async (nextTime: string) => {
     setTime(nextTime);

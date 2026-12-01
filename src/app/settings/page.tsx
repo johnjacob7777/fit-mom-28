@@ -12,6 +12,7 @@ import {
   POSTPARTUM_TIMEFRAMES,
   type PostpartumTimeframe,
 } from "@/lib/dietPreferences";
+import { isCorePelvicRecovery } from "@/lib/planGenerator";
 import DailyReminderCard from "@/components/DailyReminderCard";
 import {
   ArrowLeft,
@@ -133,9 +134,18 @@ export default function SettingsPage() {
       });
       const data = await res.json();
 
+      const todayStr = [
+        new Date().getFullYear(),
+        String(new Date().getMonth() + 1).padStart(2, "0"),
+        String(new Date().getDate()).padStart(2, "0"),
+      ].join("-");
+
       await updateUserDocument({
         quizAnswers: updatedAnswers,
         "progress.waterGoal": isBreastfeeding ? 11 : 8,
+        ...(isCorePelvicRecovery(updatedAnswers)
+          ? { [`progress.dailyMode.${todayStr}`]: "gentle" }
+          : {}),
         ...(data.plan ? { plan: data.plan } : {}),
       });
 

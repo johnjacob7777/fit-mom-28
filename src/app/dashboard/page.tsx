@@ -971,16 +971,42 @@ export default function DashboardPage() {
                     <div className="text-left max-w-md mx-auto space-y-2 pt-2">
                       {effectiveWorkout.cooldown.map((c, idx) => {
                         const rich = enrichExercise(c);
+                        const restKey = `rest-cool-${idx}`;
+                        const isRestOpen = expandedExerciseKey === restKey;
                         return (
                           <div
                             key={idx}
-                            className="bg-white p-3.5 rounded-xl border border-peach-100 text-xs"
+                            className="bg-white rounded-xl border border-peach-100 text-xs overflow-hidden"
                           >
-                            <div className="flex justify-between font-bold text-plum">
-                              <span>{rich.name}</span>
-                              <span className="text-plum/60">{rich.duration}</span>
-                            </div>
-                            <p className="text-plum/70 mt-1">{rich.breathingCue}</p>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedExerciseKey(isRestOpen ? null : restKey)
+                              }
+                              className="w-full p-3.5 text-left space-y-1"
+                            >
+                              <div className="flex justify-between items-center gap-2 font-bold text-plum">
+                                <span>{rich.name}</span>
+                                <span className="flex items-center gap-1.5 text-plum/70 shrink-0">
+                                  <span>{rich.duration}</span>
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg bg-peach-100 text-plum">
+                                    <Video className="w-3 h-3" /> {isRestOpen ? "Hide" : "Video"}
+                                  </span>
+                                </span>
+                              </div>
+                              <p className="text-plum/70">{rich.breathingCue}</p>
+                            </button>
+                            {isRestOpen && (
+                              <div className="px-3.5 pb-3.5 pt-2 border-t border-peach-100 bg-cream-50/50">
+                                <ExerciseDemoDisplay
+                                  exerciseName={rich.name}
+                                  posterUrl={rich.posterUrl}
+                                  breathingCue={rich.breathingCue}
+                                  isPlaying
+                                  compact
+                                />
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1027,8 +1053,12 @@ export default function DashboardPage() {
                                 className="w-full p-3.5 flex items-center justify-between text-sm text-left"
                               >
                                 <span className="font-medium text-plum">• {ex.name}</span>
-                                <span className="flex items-center gap-2 text-xs text-plum/60 font-semibold">
-                                  {ex.duration}
+                                <span className="flex items-center gap-2 text-xs text-plum/70 font-semibold shrink-0">
+                                  <span>{ex.duration}</span>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg bg-peach-100 text-plum">
+                                    <Video className="w-3 h-3" />
+                                    <span className="hidden sm:inline">{isOpen ? "Hide" : "Watch Video"}</span>
+                                  </span>
                                   {isOpen ? (
                                     <ChevronUp className="w-3.5 h-3.5" />
                                   ) : (
@@ -1240,8 +1270,12 @@ export default function DashboardPage() {
                                 className="w-full p-3.5 flex items-center justify-between text-sm text-left"
                               >
                                 <span className="font-medium text-plum">• {ex.name}</span>
-                                <span className="flex items-center gap-2 text-xs text-plum/60 font-semibold">
-                                  {ex.duration}
+                                <span className="flex items-center gap-2 text-xs text-plum/70 font-semibold shrink-0">
+                                  <span>{ex.duration}</span>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-lg bg-peach-100 text-plum">
+                                    <Video className="w-3 h-3" />
+                                    <span className="hidden sm:inline">{isOpen ? "Hide" : "Watch Video"}</span>
+                                  </span>
                                   {isOpen ? (
                                     <ChevronUp className="w-3.5 h-3.5" />
                                   ) : (

@@ -6,8 +6,9 @@
 // - "kegel": 5s "Exhale & Lift (Hold)" / 5s "Inhale & Fully Relax"
 //   with live rep counter synced to player seconds (10 reps = 01:40)
 // =============================================================
-import { useState, useEffect } from "react";
-import { Wind, Heart, Play, Pause, RotateCcw } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Wind, Heart, Play, Pause, RotateCcw, Mic, MicOff } from "lucide-react";
+import { speakVoiceCoaching, stopVoiceCoaching } from "@/lib/voiceCoach";
 
 interface BreathingPacerProps {
   /** If passed, syncs Play/Pause automatically with parent player */
@@ -38,11 +39,13 @@ export default function BreathingPacer({
     totalSeconds > 0;
 
   const [localActive, setLocalActive] = useState<boolean>(false);
+  const [standaloneVoice, setStandaloneVoice] = useState<boolean>(true);
   const active = isControlled ? controlledActive : localActive;
 
   const cycleTotalSeconds =
     mode === "kegel" ? totalSeconds || 100 : totalSeconds || 10;
   const [localTick, setLocalTick] = useState<number>(0);
+  const lastSpokenPhaseRef = useRef<string>("");
 
   useEffect(() => {
     if (!active || hasExternalClock) return;
@@ -51,6 +54,38 @@ export default function BreathingPacer({
     }, 1000);
     return () => clearInterval(id);
   }, [active, hasExternalClock, cycleTotalSeconds]);
+
+  // Voice cue for standalone pacer (e.g., Rest Day breathing reset)
+  useEffect(() => {
+    if (isControlled || !localActive || !standaloneVoice) {
+      if (!isControlled && !localActive) {
+        stopVoiceCoaching();
+        lastSpokenPhaseRef.current = "";
+      }
+      return;
+    }
+    const phaseKey =
+      mode === "kegel"
+        ? `${Math.floor(localTick / 10)}:${localTick % 10 < 5 ? "hold" : "relax"}`
+        : localTick % 10 < 4
+        ? "inhale"
+        : "exhale";
+
+    if (lastSpokenPhaseRef.current === phaseKey) return;
+    lastSpokenPhaseRef.current = phaseKey;
+
+    if (mode === "kegel") {
+      if (localTick % 10 === 0) {
+        speakVoiceCoaching(`Rep ${Math.floor(localTick / 10) + 1}. Exhale and lift, hold.`);
+      } else if (localTick % 10 === 5) {
+        speakVoiceCoaching("Inhale and fully relax.");
+      }
+    } else if (localTick % 10 === 0) {
+      speakVoiceCoaching("Inhale slowly through your nose.");
+    } else if (localTick % 10 === 4) {
+      speakVoiceCoaching("Long soft exhale and relax.");
+    }
+  }, [isControlled, localActive, standaloneVoice, localTick, mode]);
 
   const elapsed = hasExternalClock
     ? Math.max(0, Math.min(cycleTotalSeconds - 1, cycleTotalSeconds - (controlledSecondsLeft || 0)))
@@ -81,7 +116,33 @@ export default function BreathingPacer({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setLocalActive(!localActive)}
+                  onClick={() => {
+                    const next = !standaloneVoice;
+                    setStandaloneVoice(next);
+                    if (!next) stopVoiceCoaching();
+                    else speakVoiceCoaching("Voice guidance on.", { immediate: true });
+                  }}
+                  className={`p-1.5 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 ${
+                    standaloneVoice
+                      ? "bg-peach-100 border-plum/30 text-plum"
+                      : "bg-white border-blush-200 text-plum/60"
+                  }`}
+                  title={standaloneVoice ? "Mute pacer voice" : "Enable pacer voice"}
+                >
+                  {standaloneVoice ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !localActive;
+                    setLocalActive(next);
+                    if (next && standaloneVoice) {
+                      lastSpokenPhaseRef.current = "0:hold";
+                      speakVoiceCoaching("Starting Kegel pacer. Exhale and lift gently.", { immediate: true });
+                    } else {
+                      stopVoiceCoaching();
+                    }
+                  }}
                   className="inline-flex items-center gap-1 bg-plum text-white px-3 py-1 rounded-lg font-semibold hover:bg-plum-500 transition-colors"
                 >
                   {localActive ? (
@@ -173,7 +234,33 @@ export default function BreathingPacer({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setLocalActive(!localActive)}
+              onClick={() => {
+                const next = !standaloneVoice;
+                setStandaloneVoice(next);
+                if (!next) stopVoiceCoaching();
+                else speakVoiceCoaching("Breath voice guidance on.", { immediate: true });
+              }}
+              className={`p-1.5 rounded-lg border text-[10px] font-semibold inline-flex items-center gap-1 ${
+                standaloneVoice
+                  ? "bg-peach-100 border-plum/30 text-plum"
+                  : "bg-white border-blush-200 text-plum/60"
+              }`}
+              title={standaloneVoice ? "Mute breath voice" : "Enable breath voice"}
+            >
+              {standaloneVoice ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !localActive;
+                setLocalActive(next);
+                if (next && standaloneVoice) {
+                  lastSpokenPhaseRef.current = "inhale";
+                  speakVoiceCoaching("Inhale slowly through your nose.", { immediate: true });
+                } else {
+                  stopVoiceCoaching();
+                }
+              }}
               className="inline-flex items-center gap-1 bg-plum text-white px-3 py-1 rounded-lg font-semibold hover:bg-plum-500 transition-colors"
             >
               {localActive ? (

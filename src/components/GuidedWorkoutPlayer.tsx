@@ -6,7 +6,8 @@
 // =============================================================
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Exercise, WorkoutDay, enrichExercise } from "@/lib/planGenerator";
-import { isKegelExerciseName } from "@/lib/exerciseMedia";
+import { isKegelExerciseName, isBreathFocusedExerciseName } from "@/lib/exerciseMedia";
+import { speakVoiceCoaching, stopVoiceCoaching } from "@/lib/voiceCoach";
 import ExerciseDemoDisplay from "@/components/ExerciseDemoDisplay";
 import BreathingPacer from "@/components/BreathingPacer";
 import {
@@ -93,8 +94,9 @@ export default function GuidedWorkoutPlayer({
 }: GuidedWorkoutPlayerProps) {
   const [mode, setMode] = useState<"guided" | "simple">("guided");
   const [soundOn, setSoundOn] = useState<boolean>(true);
-  const [voiceOn, setVoiceOn] = useState<boolean>(false);
+  const [voiceOn, setVoiceOn] = useState<boolean>(true);
   const [showGentleTip, setShowGentleTip] = useState<boolean>(isGentleMode);
+  const [lastSpokenCue, setLastSpokenCue] = useState<string>("");
   const lastSpokenStepKeyRef = useRef<string>("");
   const lastSpokenTickKeyRef = useRef<string>("");
 
@@ -205,26 +207,43 @@ export default function GuidedWorkoutPlayer({
 
   const currentStep = steps[stepIndex] || steps[0];
 
-  // Voice Coach speaker (Web Speech API, completely free & safe for sleeping babies when muted)
-  const speakPrompt = useCallback((text: string, interrupt = true) => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    try {
-      if (interrupt) window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.rate = 0.94;
-      utter.pitch = 1.02;
-      window.speechSynthesis.speak(utter);
-    } catch {
-      // Speech synthesis unavailable; ignore cleanly
+  // Build introductory spoken cue for any workout step
+  const buildStepIntroLine = useCallback((step: SessionStep, idx: number): string => {
+    const isKegel = isKegelExerciseName(step.title);
+    const isBreathOnly =
+      step.phase === "Breathe & Sip" || step.title.toLowerCase().includes("deep breathing");
+    const leadPrefix = idx === 0 ? "Let's begin:" : "Next up:";
+    if (isKegel) {
+      return `${leadPrefix} ${step.title}. Rep 1. Exhale and lift your pelvic floor gently.`;
     }
+    if (isBreathOnly) {
+      return `${leadPrefix} ${step.title}. Inhale slowly through your nose for 4 seconds.`;
+    }
+    const cueText = step.formCues?.[0] || step.breathingCue;
+    return `${leadPrefix} ${step.title}. ${cueText}`;
+  }, []);
+
+  // Voice Coach speaker (uses reliable Web Speech API wrapper)
+  const speakPrompt = useCallback(
+    (text: string, options: { interrupt?: boolean; immediate?: boolean } = {}) => {
+      setLastSpokenCue(text);
+      speakVoiceCoaching(text, {
+        interrupt: options.interrupt ?? true,
+        immediate: options.immediate ?? false,
+      });
+    },
+    []
+  );
+
+  // Stop voice cleanly on unmount
+  useEffect(() => {
+    return () => stopVoiceCoaching();
   }, []);
 
   // Cancel speech cleanly when paused or voice toggled off
   useEffect(() => {
     if (!voiceOn || !isRunning || mode !== "guided" || sessionFinished) {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopVoiceCoaching();
       if (!isRunning) {
         lastSpokenStepKeyRef.current = "";
         lastSpokenTickKeyRef.current = "";
@@ -238,16 +257,19 @@ export default function GuidedWorkoutPlayer({
     const stepKey = `${currentStep.id}:${stepIndex}`;
     if (lastSpokenStepKeyRef.current === stepKey) return;
     lastSpokenStepKeyRef.current = stepKey;
+    speakPrompt(buildStepIntroLine(currentStep, stepIndex), { interrupt: true });
+  }, [
+    mode,
+    isRunning,
+    voiceOn,
+    sessionFinished,
+    currentStep,
+    stepIndex,
+    buildStepIntroLine,
+    speakPrompt,
+  ]);
 
-    const isKegel = isKegelExerciseName(currentStep.title);
-    const leadPrefix = stepIndex === 0 ? "Let's begin:" : "Next up:";
-    const cueText = isKegel
-      ? "Rep 1. Lift and hold gently."
-      : currentStep.formCues?.[0] || currentStep.breathingCue;
-    speakPrompt(`${leadPrefix} ${currentStep.title}. ${cueText}`, true);
-  }, [mode, isRunning, voiceOn, sessionFinished, currentStep, stepIndex, speakPrompt]);
-
-  // Mid-step posture/breathing cues, Kegel hold/relax cues, and soft 3-2-1 countdown
+  // Mid-step posture/breathing cues, breath cycles, Kegel hold/relax cues, and soft 3-2-1 countdown
   useEffect(() => {
     if (mode !== "guided" || !isRunning || !voiceOn || sessionFinished || !currentStep) return;
     const tickKey = `${currentStep.id}:${stepSecondsLeft}`;
@@ -259,51 +281,84 @@ export default function GuidedWorkoutPlayer({
     if (elapsed <= 0) return;
 
     const isKegel = isKegelExerciseName(currentStep.title);
+    const isBreathStep =
+      currentStep.phase === "Breathe & Sip" || isBreathFocusedExerciseName(currentStep.title);
 
     // 1. Soft 3, 2, 1 transition countdown
     if (totalSecs >= 8 && (stepSecondsLeft === 3 || stepSecondsLeft === 2 || stepSecondsLeft === 1)) {
-      speakPrompt(String(stepSecondsLeft), false);
+      speakPrompt(String(stepSecondsLeft), { interrupt: false });
       return;
     }
 
-    // 2. Live Kegel rep hold/relax phase cues
+    // 2. Live Kegel rep hold/relax phase cues (5s hold / 5s relax x 10)
     if (isKegel && stepSecondsLeft > 3) {
       const phaseSec = elapsed % 10;
       const repNum = Math.floor(elapsed / 10) + 1;
       if (phaseSec === 0) {
-        speakPrompt(`Rep ${repNum}. Lift and hold.`, true);
+        speakPrompt(`Rep ${repNum}. Exhale and lift, hold.`, { interrupt: true });
       } else if (phaseSec === 5) {
-        speakPrompt("Now relax completely.", true);
+        speakPrompt("Now inhale and fully relax.", { interrupt: true });
       }
       return;
     }
 
-    // 3. Halfway posture / breathing cue for steady movements
+    // 3. Breath cycle cues for Breathe & Sip or Deep Breathing
+    if (isBreathStep && stepSecondsLeft > 4) {
+      const breathPhase = elapsed % 10;
+      if (breathPhase === 0) {
+        speakPrompt("Inhale slowly through your nose.", { interrupt: true });
+      } else if (breathPhase === 4) {
+        speakPrompt("Long soft exhale and relax.", { interrupt: true });
+      }
+      return;
+    }
+
+    // 4. Halfway posture / breathing cue for steady movements
     const midpoint = Math.floor(totalSecs / 2);
-    if (!isKegel && totalSecs >= 16 && stepSecondsLeft === midpoint && stepSecondsLeft > 4) {
-      const midCue = currentStep.breathingCue || currentStep.formCues?.[1] || "Relax your shoulders and breathe steadily.";
-      speakPrompt(`Halfway there. ${midCue}`, true);
+    if (totalSecs >= 16 && stepSecondsLeft === midpoint && stepSecondsLeft > 4) {
+      const midCue =
+        currentStep.breathingCue ||
+        currentStep.formCues?.[1] ||
+        "Relax your shoulders and breathe steadily.";
+      speakPrompt(`Halfway there. ${midCue}`, { interrupt: true });
+      return;
+    }
+
+    // 5. Gentle 10-second reminder on longer steps
+    if (totalSecs >= 40 && stepSecondsLeft === 10) {
+      speakPrompt("Ten seconds left. Keep your shoulders soft.", { interrupt: true });
     }
   }, [mode, isRunning, voiceOn, sessionFinished, currentStep, stepSecondsLeft, speakPrompt]);
 
   const goToStep = useCallback(
-    (nextIdx: number, keepRunning = false) => {
+    (nextIdx: number) => {
       if (nextIdx >= steps.length) {
         setIsRunning(false);
         setSessionFinished(true);
         if (soundOn) playSoftChime("complete");
+        if (voiceOn) {
+          speakPrompt(
+            "Wonderful job completing today's session! Take a sip of water and save your win.",
+            { interrupt: true, immediate: true }
+          );
+        }
         onCompleteWorkout?.();
         return;
       }
       if (nextIdx < 0) return;
+      const targetStep = steps[nextIdx];
       setStepIndex(nextIdx);
-      setStepSecondsLeft(steps[nextIdx].seconds);
+      setStepSecondsLeft(targetStep.seconds);
       setSessionFinished(false);
-      if (!keepRunning) {
-        // Keep current play state when user clicks next/prev
+      if (voiceOn && isRunning && mode === "guided") {
+        lastSpokenStepKeyRef.current = `${targetStep.id}:${nextIdx}`;
+        speakPrompt(buildStepIntroLine(targetStep, nextIdx), {
+          interrupt: true,
+          immediate: true,
+        });
       }
     },
-    [steps, soundOn, onCompleteWorkout]
+    [steps, soundOn, voiceOn, isRunning, mode, buildStepIntroLine, speakPrompt, onCompleteWorkout]
   );
 
   // Timer tick effect (pure state decrements only, safe in React 18 StrictMode)
@@ -331,6 +386,12 @@ export default function GuidedWorkoutPlayer({
         setIsRunning(false);
         setSessionFinished(true);
         if (soundOn) playSoftChime("complete");
+        if (voiceOn) {
+          speakPrompt(
+            "Wonderful job completing today's session! Take a sip of water and save your win.",
+            { interrupt: true }
+          );
+        }
         onCompleteWorkout?.();
       } else {
         if (soundOn) playSoftChime("step");
@@ -341,6 +402,9 @@ export default function GuidedWorkoutPlayer({
       setIsRunning(false);
       setSessionFinished(true);
       if (soundOn) playSoftChime("complete");
+      if (voiceOn) {
+        speakPrompt("Timer complete! Great job moving today.", { interrupt: true });
+      }
       onCompleteWorkout?.();
     }
   }, [
@@ -351,6 +415,8 @@ export default function GuidedWorkoutPlayer({
     stepIndex,
     steps,
     soundOn,
+    voiceOn,
+    speakPrompt,
     onCompleteWorkout,
   ]);
 
@@ -426,17 +492,32 @@ export default function GuidedWorkoutPlayer({
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setVoiceOn(!voiceOn)}
+            onClick={() => {
+              const nextVoice = !voiceOn;
+              setVoiceOn(nextVoice);
+              if (nextVoice) {
+                const spoken =
+                  isRunning && mode === "guided" && currentStep
+                    ? buildStepIntroLine(currentStep, stepIndex)
+                    : "Voice instructions on.";
+                if (isRunning && currentStep) {
+                  lastSpokenStepKeyRef.current = `${currentStep.id}:${stepIndex}`;
+                }
+                speakPrompt(spoken, { interrupt: true, immediate: true });
+              } else {
+                stopVoiceCoaching();
+              }
+            }}
             className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border transition-colors ${
               voiceOn
                 ? "bg-plum text-white border-plum"
                 : "bg-white text-plum/70 hover:text-plum border-peach-200"
             }`}
-            title={voiceOn ? "Turn off spoken voice coach" : "Turn on spoken voice coach"}
+            title={voiceOn ? "Turn off spoken voice instructions" : "Turn on spoken voice instructions"}
           >
             {voiceOn ? (
               <>
-                <Mic className="w-3.5 h-3.5" /> Voice Coach On
+                <Mic className="w-3.5 h-3.5" /> Voice Instructions On
               </>
             ) : (
               <>
@@ -524,9 +605,25 @@ export default function GuidedWorkoutPlayer({
                   <h4 className="font-heading font-bold text-xl text-plum leading-snug">
                     {currentStep.title}
                   </h4>
-                  <p className="text-xs font-semibold text-plum/70">
-                    Target: {currentStep.durationLabel}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-semibold text-plum/70">
+                      Target: {currentStep.durationLabel}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!voiceOn) setVoiceOn(true);
+                        speakPrompt(
+                          `${currentStep.title}. ${currentStep.formCues?.[0] || ""} ${currentStep.breathingCue}`,
+                          { interrupt: true, immediate: true }
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-plum bg-peach-100/80 hover:bg-peach-200 px-2.5 py-0.5 rounded-full border border-peach-200 transition-colors"
+                      title="Hear voice instructions for this move"
+                    >
+                      <Volume2 className="w-3 h-3" /> Hear Instructions
+                    </button>
+                  </div>
                 </div>
 
                 {/* Circular Visual Timer */}
@@ -562,6 +659,16 @@ export default function GuidedWorkoutPlayer({
                   </div>
                 </div>
               </div>
+
+              {/* Live Spoken Voice Instruction Caption */}
+              {voiceOn && lastSpokenCue && (
+                <div className="bg-peach-50/90 border border-peach-200 rounded-xl px-3.5 py-2 flex items-center gap-2 text-xs text-plum">
+                  <Mic className="w-3.5 h-3.5 text-plum shrink-0" />
+                  <span className="truncate font-medium">
+                    <strong className="font-bold">Voice Coach:</strong> &ldquo;{lastSpokenCue}&rdquo;
+                  </span>
+                </div>
+              )}
 
               {/* Guided Native Video Clip OR Interactive Kegel / 4-6 Breathing Pacer */}
               {currentStep.phase === "Breathe & Sip" ? (
@@ -649,10 +756,22 @@ export default function GuidedWorkoutPlayer({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!isRunning && soundOn && stepSecondsLeft === currentStep.seconds) {
-                      playSoftChime("step");
+                    const nextRunning = !isRunning;
+                    if (nextRunning) {
+                      if (soundOn && stepSecondsLeft === currentStep.seconds) {
+                        playSoftChime("step");
+                      }
+                      if (voiceOn) {
+                        lastSpokenStepKeyRef.current = `${currentStep.id}:${stepIndex}`;
+                        speakPrompt(buildStepIntroLine(currentStep, stepIndex), {
+                          interrupt: true,
+                          immediate: true,
+                        });
+                      }
+                    } else {
+                      stopVoiceCoaching();
                     }
-                    setIsRunning(!isRunning);
+                    setIsRunning(nextRunning);
                   }}
                   className="btn-primary py-3 px-6 text-sm flex-1 max-w-xs"
                 >

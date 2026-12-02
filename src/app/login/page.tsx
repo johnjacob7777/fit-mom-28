@@ -2,15 +2,16 @@
 // =============================================================
 // LOGIN PAGE — Clean theme with deep plum, cream & peach
 // =============================================================
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   signInWithEmailAndPassword,
-  signInWithPopup,
+  getRedirectResult,
 } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, googleProvider, db } from "@/lib/firebase";
+import { formatAuthErrorMessage, signInWithGoogleSmart } from "@/lib/authErrors";
 import { useAuth } from "@/context/AuthContext";
 import { IS_DEMO_ENABLED } from "@/lib/appConfig";
 import { ArrowLeft, Sparkles } from "lucide-react";
@@ -42,6 +43,19 @@ export default function LoginPage() {
     }
   };
 
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (result?.user) {
+          await redirectUser(result.user.uid);
+        }
+      })
+      .catch((err: unknown) => {
+        setError(formatAuthErrorMessage(err));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -51,8 +65,7 @@ export default function LoginPage() {
       const result = await signInWithEmailAndPassword(auth, email, password);
       await redirectUser(result.user.uid);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Something went wrong";
-      setError(message.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -63,11 +76,11 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithGoogleSmart(auth, googleProvider);
+      if (!result) return;
       await redirectUser(result.user.uid);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Something went wrong";
-      setError(message.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }

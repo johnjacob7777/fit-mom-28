@@ -2,15 +2,16 @@
 // =============================================================
 // HANDBOOK GATE — Unlocks Chapters 2–5 & PDF Download via Free Signup
 // =============================================================
-import { useState, ReactNode } from "react";
+import { useState, useEffect, ReactNode } from "react";
 import Link from "next/link";
 import {
   createUserWithEmailAndPassword,
-  signInWithPopup,
+  getRedirectResult,
   updateProfile,
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, googleProvider, db } from "@/lib/firebase";
+import { formatAuthErrorMessage, signInWithGoogleSmart } from "@/lib/authErrors";
 import { useAuth } from "@/context/AuthContext";
 import { IS_DEMO_ENABLED } from "@/lib/appConfig";
 import {
@@ -51,19 +52,35 @@ export default function HandbookGate({ children }: { children: ReactNode }) {
     }
   };
 
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (result?.user) {
+          await ensureLeadDoc(
+            result.user.uid,
+            result.user.email || "",
+            result.user.displayName || ""
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        setError(formatAuthErrorMessage(err));
+      });
+  }, []);
+
   const handleGoogleUnlock = async () => {
     setError("");
     setSubmitting(true);
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithGoogleSmart(auth, googleProvider);
+      if (!result) return;
       await ensureLeadDoc(
         result.user.uid,
         result.user.email || "",
         result.user.displayName || ""
       );
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not sign in with Google.";
-      setError(msg.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -78,8 +95,7 @@ export default function HandbookGate({ children }: { children: ReactNode }) {
       await updateProfile(result.user, { displayName: name });
       await ensureLeadDoc(result.user.uid, email, name);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not create free account.";
-      setError(msg.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setSubmitting(false);
     }

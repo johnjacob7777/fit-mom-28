@@ -2,16 +2,17 @@
 // =============================================================
 // SIGNUP PAGE — Clean theme with deep plum, cream & peach
 // =============================================================
-import { useState, Suspense } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   createUserWithEmailAndPassword,
-  signInWithPopup,
+  getRedirectResult,
   updateProfile,
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { auth, googleProvider, db } from "@/lib/firebase";
+import { formatAuthErrorMessage, signInWithGoogleSmart } from "@/lib/authErrors";
 import { useAuth } from "@/context/AuthContext";
 import { IS_DEMO_ENABLED } from "@/lib/appConfig";
 import { ArrowLeft, Sparkles, ShieldCheck, CheckCircle2 } from "lucide-react";
@@ -54,6 +55,34 @@ function SignupContent() {
     }
   };
 
+  // Complete Google redirect sign-in on mobile browsers if popup fell back to redirect
+  useEffect(() => {
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (!result?.user) return;
+        await createUserDoc(
+          result.user.uid,
+          result.user.email || "",
+          result.user.displayName || ""
+        );
+        const docSnap = await getDoc(doc(db, "users", result.user.uid));
+        const data = docSnap.data();
+        if (isEbookHook && !data?.isPaid) {
+          router.push("/handbook");
+        } else if (data?.isPaid) {
+          router.push("/dashboard");
+        } else if (data?.quizCompleted) {
+          router.push("/checkout");
+        } else {
+          router.push("/onboarding");
+        }
+      })
+      .catch((err: unknown) => {
+        setError(formatAuthErrorMessage(err));
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleEmailSignup = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -65,8 +94,7 @@ function SignupContent() {
       await createUserDoc(result.user.uid, email, name);
       router.push(isEbookHook ? "/handbook" : "/onboarding");
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Something went wrong";
-      setError(message.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -77,7 +105,8 @@ function SignupContent() {
     setLoading(true);
 
     try {
-      const result = await signInWithPopup(auth, googleProvider);
+      const result = await signInWithGoogleSmart(auth, googleProvider);
+      if (!result) return;
       await createUserDoc(
         result.user.uid,
         result.user.email || "",
@@ -96,8 +125,7 @@ function SignupContent() {
         router.push("/onboarding");
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Something went wrong";
-      setError(message.replace("Firebase: ", ""));
+      setError(formatAuthErrorMessage(err));
     } finally {
       setLoading(false);
     }
